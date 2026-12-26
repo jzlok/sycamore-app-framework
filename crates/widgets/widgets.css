@@ -90,3 +90,61 @@
 .slider:focus-visible .slider-thumb {
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
+
+/* ---- scroll area -------------------------------------------------------- */
+
+/* Fills its parent, which needs a height of its own for vertical scrolling. */
+.scroll-area {
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+}
+
+.scroll-vertical {
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.scroll-horizontal {
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+/* ---- console ------------------------------------------------------------ */
+
+/* Fills its parent (positioned or with a height), like the scroll area. */
+.console {
+  position: absolute;
+  inset: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--fg);
+}
+
+.console .scroll-area {
+  padding: 6px 10px;
+}
+
+.console-line {
+  white-space: pre;
+}
+
+.console-wrap .console-line {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Not scrolling: the newest lines stay in view at the bottom. */
+.console-fixed {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  overflow: hidden;
+  padding: 6px 10px;
+}
+
+.console-placeholder {
+  color: var(--muted);
+  font-family: system-ui, sans-serif;
+}

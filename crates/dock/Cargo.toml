@@ -1,11 +1,12 @@
 [package]
 name = "dock"
-description = "Tabbed panels in a tree of resizable, drag-and-drop splits (Sycamore)."
+description = "Tabs in panes, in a tree of resizable, drag-and-drop splits (Sycamore)."
 version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-panel = { path = "../panel" }
+cursor = { path = "../cursor" }
+tab = { path = "../tab" }
 sycamore = "0.9"
 wasm-bindgen = "0.2"
 

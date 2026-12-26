@@ -10,6 +10,7 @@
 }
 
 .dock-body {
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
@@ -27,6 +28,29 @@
   user-select: none;
 }
 
+/* A pane's name bar, above its tabs (`Pane::name`); dragging it moves the pane. */
+.pane-name {
+  flex: none;
+  padding: 5px 10px;
+  background: var(--chrome);
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  line-height: normal;
+  text-transform: uppercase;
+  color: var(--muted);
+  user-select: none;
+  /* Drag it to move the pane beside another. */
+  cursor: grab;
+  touch-action: none;
+}
+
+/* A pane that can't be moved (`Pane::movable`). */
+.pane-name.fixed {
+  cursor: default;
+}
+
 .tab {
   display: flex;
   align-items: center;
@@ -36,6 +60,11 @@
   cursor: grab;
   touch-action: none;
   user-select: none;
+}
+
+/* A tab that can't be moved (`Tab::movable`). */
+.tab.fixed {
+  cursor: default;
 }
 
 .tab.active {
@@ -59,6 +88,20 @@
 .tab-close:hover {
   opacity: 1;
   background: var(--border);
+}
+
+/* An empty pane's name, or its empty tabs' description or name, in its middle. */
+.pane-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 16px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted);
+  user-select: none;
 }
 
 .dock-empty {
@@ -178,32 +221,130 @@
   border: 1px solid var(--accent);
 }
 
+/* At least 48px deep, so a pane's arrows clear the window's band when the pane is
+   against the window's edge. */
 .drop-zone.left {
   top: 0;
   bottom: 0;
   left: 0;
-  width: 18%;
+  width: max(18%, 48px);
 }
 
 .drop-zone.right {
   top: 0;
   bottom: 0;
   right: 0;
-  width: 18%;
+  width: max(18%, 48px);
 }
 
 .drop-zone.top {
   left: 0;
   right: 0;
   top: 0;
-  height: 18%;
+  height: max(18%, 48px);
 }
 
 .drop-zone.bottom {
   left: 0;
   right: 0;
   bottom: 0;
-  height: 18%;
+  height: max(18%, 48px);
+}
+
+/* Where a drop would land, shaded while its arrow is hovered: half the pane beside
+   which it goes (all of it, for a tab joining the pane's tabs). */
+.drop-preview {
+  position: absolute;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent);
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
+.drop-preview.center {
+  inset: 0;
+}
+
+.drop-preview.left {
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 50%;
+}
+
+.drop-preview.right {
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 50%;
+}
+
+.drop-preview.top {
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 50%;
+}
+
+.drop-preview.bottom {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 50%;
+}
+
+/* The window's own drop targets, in a band along each edge of the dock, above the
+   panes' targets. Dropping there puts the tab or pane along that whole side, taking a
+   quarter of the window, as the preview shows. */
+.window-drop {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+}
+
+.window-drop .drop-zone {
+  pointer-events: auto;
+}
+
+.window-drop .drop-zone.left,
+.window-drop .drop-zone.right {
+  width: 14px;
+}
+
+.window-drop .drop-zone.top,
+.window-drop .drop-zone.bottom {
+  height: 14px;
+}
+
+/* Set apart from a pane's arrows: a long bar against the window's edge, no arrow. */
+.window-drop .drop-icon {
+  border-radius: 4px;
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  font-size: 0;
+}
+
+.window-drop .drop-zone.left .drop-icon,
+.window-drop .drop-zone.right .drop-icon {
+  width: 8px;
+  height: 96px;
+}
+
+.window-drop .drop-zone.top .drop-icon,
+.window-drop .drop-zone.bottom .drop-icon {
+  width: 96px;
+  height: 8px;
+}
+
+.window-drop .drop-preview.left,
+.window-drop .drop-preview.right {
+  width: 25%;
+}
+
+.window-drop .drop-preview.top,
+.window-drop .drop-preview.bottom {
+  height: 25%;
 }
 
 .drag-ghost {
@@ -217,4 +358,27 @@
   line-height: normal;
   border-radius: 3px;
   box-shadow: 0 4px 10px var(--shadow);
+}
+
+/* Tabs saying they won't take the dragged tab (`Tabs::refusal`): shown over the pane's
+   middle while the tab is there, with the pointer showing "not allowed". */
+.drop-refused {
+  position: absolute;
+  inset: 15%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  box-sizing: border-box;
+  border-radius: 4px;
+  text-align: center;
+  font-size: 13px;
+  line-height: normal;
+  color: var(--fg);
+}
+
+/* Solid, so what the pane shows doesn't show through the text. */
+.drop-refused.hover {
+  background: linear-gradient(rgba(220, 70, 70, 0.15), rgba(220, 70, 70, 0.15)), var(--raised);
+  border: 1px dashed rgba(220, 70, 70, 0.8);
 }

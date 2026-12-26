@@ -53,7 +53,7 @@ html, body {
   height: 100vh;
 }
 
-/* ---- this app's panels ------------------------------------------------- */
+/* ---- this app's tabs --------------------------------------------------- */
 
 .hello-panel {
   display: flex;
@@ -63,7 +63,75 @@ html, body {
   text-align: center;
 }
 
+/* The Information tab: how the Info pane is set up, then its code. */
+.info-panel p {
+  margin: 2px 2px 4px;
+}
+
+.info-panel ul {
+  margin: 0;
+  padding-left: 20px;
+  color: var(--muted);
+}
+
+.info-panel li {
+  margin: 2px 0;
+}
+
+/* Stubborn's and Flexible's text and button while they have no tabs (Add Child, Add
+   Content), and their tabs, each with a button adding another. */
+.empty-with-button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.empty-with-button p,
+.tab-with-button p {
+  margin: 0;
+}
+
+.tab-with-button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.add-tab {
+  padding: 4px 12px;
+  background: var(--chrome);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+}
+
+.add-tab:hover:not(:disabled) {
+  background: var(--border);
+}
+
+.add-tab:disabled {
+  color: var(--disabled);
+  cursor: default;
+}
+
+/* The Workspace pane (Pane::class), and every tab docked there: smaller tabs. */
+.leaf.compact-tabs .tab-strip {
+  font-size: 11px;
+}
+
+.leaf.compact-tabs .tab {
+  padding: 3px 8px;
+}
+
 /* ---- example dialogs --------------------------------------------------- */
+
+.dialog-hint {
+  color: var(--muted);
+}
 
 .example-code {
   margin: 10px 0 0;
@@ -121,9 +189,9 @@ html, body {
   white-space: nowrap;
 }
 
-/* ---- Panel 1's slider -------------------------------------------------- */
+/* ---- Tab 1's slider ---------------------------------------------------- */
 
-.panel.slider-panel {
+.tab-body.slider-panel {
   padding: 16px;
 }
 
@@ -136,6 +204,16 @@ html, body {
 .slider-box .slider-vertical {
   height: 110px;
   min-height: 0;
+}
+
+.tab-badge {
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--fg);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 
 .slider-value {

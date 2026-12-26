@@ -1,4 +1,5 @@
-//! Small input widgets. So far: [`Slider`], horizontal or vertical.
+//! Small widgets: [`Slider`], horizontal or vertical; [`ScrollArea`], a box that
+//! scrolls either way; and [`Console`], lines of text you add to and clear.
 //!
 //! ```ignore
 //! let volume = create_signal(50.0);
@@ -15,18 +16,25 @@
 //!
 //! Styles are in `widgets.css`, next to this crate's `Cargo.toml`.
 
+mod console;
+mod scroll;
+
+pub use console::{Console, ConsoleText};
+pub use scroll::ScrollArea;
+
 use std::rc::Rc;
 
 use sycamore::prelude::*;
 use wasm_bindgen::JsCast;
 use web_sys::{Element, KeyboardEvent, PointerEvent};
 
+/// Which way a widget runs. Each widget's default is in its docs.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub enum Orientation {
-    /// Minimum on the left, maximum on the right.
+    /// Side to side. A slider has its minimum on the left, maximum on the right.
     #[default]
     Horizontal,
-    /// Minimum at the bottom, maximum at the top.
+    /// Up and down. A slider has its minimum at the bottom, maximum at the top.
     Vertical,
 }
 

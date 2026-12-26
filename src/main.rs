@@ -1,8 +1,8 @@
 mod app;
 mod dialogs;
 mod log;
-mod panels;
 mod source;
+mod tabs;
 
 use app::App;
 

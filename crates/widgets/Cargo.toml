@@ -1,6 +1,6 @@
 [package]
 name = "widgets"
-description = "Small input widgets (Sycamore): a horizontal or vertical slider."
+description = "Small widgets (Sycamore): a slider, a scroll area and a console."
 version = "0.1.0"
 edition = "2021"
 
@@ -17,6 +17,8 @@ features = [
     "EventTarget",
     "KeyboardEvent",
     "MouseEvent",
+    "MutationObserver",
+    "MutationObserverInit",
     "PointerEvent",
     "UiEvent",
 ]

@@ -67,7 +67,7 @@ pub fn AboutDialog(open: Signal<bool>) -> View {
     view! {
         Dialog(open=open, title="About") {
             p { "Sycamore App Framework" }
-            p(class="panel-hint") { (format!("Version {}", env!("CARGO_PKG_VERSION"))) }
+            p(class="dialog-hint") { (format!("Version {}", env!("CARGO_PKG_VERSION"))) }
             div(class="dialog-buttons") {
                 button(class="primary", on:click=move |_| open.set(false)) { "OK" }
             }

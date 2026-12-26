@@ -1,0 +1,18 @@
+[package]
+name = "cursor"
+description = "Set the mouse pointer for the whole page, from anywhere, and clear it again (Sycamore)."
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+sycamore = "0.9"
+
+[dependencies.web-sys]
+version = "0.3"
+features = [
+    "Document",
+    "Element",
+    "HtmlHeadElement",
+    "Node",
+    "Window",
+]

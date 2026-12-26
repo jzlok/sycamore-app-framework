@@ -4,20 +4,20 @@
 //! plain browser via `trunk serve`/`scons web` — see the README).
 //!
 //! The window is a menu bar (the `menu` crate) over a dock of tabbed, resizable
-//! panels (the `dock` crate). Its dialogs (the `dialog` crate) are in
-//! [`crate::dialogs`], and its panels in [`crate::panels`]. Sliders come from the
+//! panes of tabs (the `dock` crate). Its dialogs (the `dialog` crate) are in
+//! [`crate::dialogs`], and its tabs and panes in [`crate::tabs`]. Sliders come from the
 //! `widgets` crate.
 
 use std::rc::Rc;
 
-use dock::{Dock, DockLayout, Panel};
+use dock::{Dock, DockLayout};
 use menu::{Menu, MenuBar, MenuItem};
 use sycamore::prelude::*;
 use widgets::Slider;
 
 use crate::dialogs::{AboutDialog, ConfirmDialog, PopupDialog};
 use crate::log::ActionLog;
-use crate::panels::{default_layout, Panel1Level, PanelId};
+use crate::tabs::{default_layout, AwayChildren, RightPaneLoneTab, Tab1Level, WorkspaceDocking, PANES};
 use crate::source::example;
 
 const SOURCE: &str = include_str!("app.rs");
@@ -33,7 +33,7 @@ fn rich_item(icon: &'static str, label: &'static str, detail: &'static str) -> V
     }
 }
 
-/// Panel 1's tooltip in the View menu: how to give a menu item a tooltip.
+/// The Stuff pane's tooltip in the View menu: how to give a menu item a tooltip.
 const TOOLTIP_EXAMPLE: &str = r#"Give a menu item a tooltip like this:
 
 MenuItem::new("Save", save)
@@ -47,30 +47,38 @@ which is rerun as the signals it reads change:
 
 #[component]
 pub fn App() -> View {
-    let layout = DockLayout::new(default_layout());
     let about_open = create_signal(false);
     let popup_open = create_signal(false);
     let confirm_open = create_signal(false);
     let log = ActionLog::new();
     provide_context(log);
-    provide_context(Panel1Level(create_signal(50.0)));
+    provide_context(Tab1Level(create_signal(50.0)));
+    let workspace_docking = create_signal(true);
+    provide_context(WorkspaceDocking(workspace_docking));
+    let right_lone_tab = create_signal(true);
+    provide_context(RightPaneLoneTab(right_lone_tab));
+    provide_context(AwayChildren::new());
+    // After the switches above: the layout's panes read them.
+    let layout = DockLayout::new(default_layout());
+    // For tabs that change the layout, such as Stubborn's Add Child button.
+    provide_context(layout);
     let view_slider = create_signal(50.0);
     let slider_tooltip = format!("Log the slider's value like this:\n\n{}", example(SOURCE, "view-slider"));
 
     // Placeholders: greyed out, with a tooltip saying why.
     let todo = |label| MenuItem::disabled(label).disabled_tooltip("Not part of the template yet");
 
-    // View lists every panel, ticked while it's open: clicking one hides or shows it.
-    let view_items = PanelId::ALL
+    // View lists every pane, ticked while it's showing: clicking one hides or shows it.
+    let view_items = PANES
         .into_iter()
-        .map(|panel| {
-            MenuItem::new(panel.title(), move || layout.toggle(panel))
-                .checked_when(move || layout.is_open(panel))
-                .tooltip(move || match panel {
-                    PanelId::Panel1 => TOOLTIP_EXAMPLE.to_string(),
-                    PanelId::Panel3 => "The log panel".to_string(),
-                    _ if layout.is_open(panel) => format!("Hide {}", panel.title()),
-                    _ => format!("Show {}", panel.title()),
+        .map(|(id, label)| {
+            MenuItem::new(label, move || layout.toggle_pane(id))
+                .checked_when(move || layout.is_pane_shown(id))
+                .tooltip(move || match id {
+                    "stuff" => TOOLTIP_EXAMPLE.to_string(),
+                    "info" => "The info pane".to_string(),
+                    _ if layout.is_pane_shown(id) => format!("Hide {label}"),
+                    _ => format!("Show {label}"),
                 })
         })
         .chain([
@@ -90,10 +98,20 @@ pub fn App() -> View {
                 }
                 // example:end view-slider
             }),
+            MenuItem::new("Workspace Allows Docking", move || workspace_docking.set(!workspace_docking.get()))
+                .checked_when(move || workspace_docking.get())
+                .tooltip("Whether other tabs can be dropped into the Workspace pane, as a tab or beside it."),
+            MenuItem::new("Right Pane Shows a Lone Tab", move || right_lone_tab.set(!right_lone_tab.get()))
+                .checked_when(move || right_lone_tab.get())
+                .tooltip("Whether the right-hand pane shows its tab strip while it holds one tab. Dock another tab there and the tabs appear either way."),
+            MenuItem::new("Clear Log", move || log.text.clear())
+                .enabled_when(move || !log.text.is_empty())
+                .tooltip("Empty the Log console in the Info pane")
+                .disabled_tooltip("The Log is already empty"),
             MenuItem::separator(),
             MenuItem::new("Reset Layout", move || layout.reset())
                 .enabled_when(move || !layout.is_initial())
-                .tooltip("Put every panel back where it started")
+                .tooltip("Put every tab and pane back where they started")
                 .disabled_tooltip("The layout is already as it started"),
         ]);
 
