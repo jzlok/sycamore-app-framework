@@ -59,12 +59,12 @@
   background: var(--border);
 }
 
-.menu-bar .menu-dropdown button:disabled {
+.menu-bar .menu-dropdown button[aria-disabled="true"] {
   color: var(--disabled);
   cursor: default;
 }
 
-.menu-bar .menu-dropdown button:disabled:hover {
+.menu-bar .menu-dropdown button[aria-disabled="true"]:hover {
   background: none;
 }
 

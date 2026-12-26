@@ -184,6 +184,20 @@ impl<P: Panel> DockLayout<P> {
     pub fn close(&self, panel: P) {
         close_panel(self.tree, panel);
     }
+
+    /// Whether `panel` is open (in any group, showing or not). Reading it inside a
+    /// reactive closure tracks the layout, so the closure reruns when it changes.
+    pub fn is_open(&self, panel: P) -> bool {
+        self.tree.with(|root| root.as_ref().is_some_and(|node| contains_panel(node, panel)))
+    }
+
+    /// Whether the layout is still as it started (or as [`reset`](Self::reset) left it):
+    /// the same groups, tabs, active tabs and sizes. Tracks the layout, like
+    /// [`is_open`](Self::is_open).
+    pub fn is_initial(&self) -> bool {
+        self.initial
+            .with(|initial| self.tree.with(|root| root.as_ref().is_some_and(|node| same_layout(node, initial))))
+    }
 }
 
 fn assign_ids<P>(node: &mut DockNode<P>, next_id: &mut u32) {
@@ -600,6 +614,36 @@ fn move_panel<P: Panel>(ctx: &DockCtx<P>, panel: P, target_leaf: u32, zone: Zone
     });
 }
 
+fn contains_panel<P: Panel>(node: &DockNode<P>, panel: P) -> bool {
+    match node {
+        DockNode::Leaf { tabs, .. } => tabs.contains(&panel),
+        DockNode::Split { children, .. } => children.iter().any(|(_, c)| contains_panel(c, panel)),
+    }
+}
+
+/// Whether two trees lay their panels out the same way. Leaf ids are ignored: they're
+/// only names for drop targets, and a panel moved away and back gets a new one.
+fn same_layout<P: Panel>(a: &DockNode<P>, b: &DockNode<P>) -> bool {
+    match (a, b) {
+        (
+            DockNode::Leaf { tabs: tabs_a, active: active_a, .. },
+            DockNode::Leaf { tabs: tabs_b, active: active_b, .. },
+        ) => tabs_a == tabs_b && active_a == active_b,
+        (
+            DockNode::Split { dir: dir_a, children: children_a },
+            DockNode::Split { dir: dir_b, children: children_b },
+        ) => {
+            dir_a == dir_b
+                && children_a.len() == children_b.len()
+                && children_a
+                    .iter()
+                    .zip(children_b)
+                    .all(|((wa, ca), (wb, cb))| wa == wb && same_layout(ca, cb))
+        }
+        _ => false,
+    }
+}
+
 fn close_panel<P: Panel>(tree: Signal<Option<DockNode<P>>>, panel: P) {
     tree.update(|root| *root = root.as_ref().and_then(|node| remove_panel(node, panel)));
 }
@@ -816,6 +860,22 @@ mod tests {
         assert!(matches!(tree, DockNode::Leaf { id: 0, .. }));
         // Closing the last panel of all leaves nothing
         assert!(remove_panel(&tree, Test::B).is_none());
+    }
+
+    #[test]
+    fn comparing_layouts() {
+        let start = row(vec![leaf(0, &[Test::A, Test::B]), leaf(1, &[Test::C])]);
+        // Ids don't matter
+        assert!(same_layout(&start, &row(vec![leaf(5, &[Test::A, Test::B]), leaf(9, &[Test::C])])));
+        // Active tabs, tab order and sizes do
+        let mut other = start.clone();
+        set_active_node(&mut other, 0, Test::B);
+        assert!(!same_layout(&start, &other));
+        assert!(!same_layout(&start, &row(vec![leaf(0, &[Test::B, Test::A]), leaf(1, &[Test::C])])));
+        let mut resized = start.clone();
+        split_children_at(&mut resized, &[]).unwrap()[0].0 = 2.0;
+        assert!(!same_layout(&start, &resized));
+        assert!(contains_panel(&start, Test::C) && !contains_panel(&remove_panel(&start, Test::C).unwrap(), Test::C));
     }
 
     #[test]

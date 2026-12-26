@@ -19,17 +19,35 @@ pub fn App() -> View {
     let layout = DockLayout::new(default_layout());
     let about_open = create_signal(false);
 
-    // View lists every panel, to bring it to the front or reopen it once closed.
+    // Placeholders: greyed out, with a tooltip saying why.
+    let todo = |label| MenuItem::disabled(label).disabled_tooltip("Not part of the template yet");
+
+    // View lists every panel, to bring it to the front or reopen it once closed. The
+    // tooltip follows the panel's state.
     let view_items = PanelId::ALL
         .into_iter()
-        .map(|panel| MenuItem::new(panel.title(), move || layout.show(panel)))
-        .chain([MenuItem::separator(), MenuItem::new("Reset Layout", move || layout.reset())]);
+        .map(|panel| {
+            MenuItem::new(panel.title(), move || layout.show(panel)).tooltip(move || {
+                if layout.is_open(panel) {
+                    format!("Bring {} to the front", panel.title())
+                } else {
+                    format!("Reopen {}", panel.title())
+                }
+            })
+        })
+        .chain([
+            MenuItem::separator(),
+            MenuItem::new("Reset Layout", move || layout.reset())
+                .enabled_when(move || !layout.is_initial())
+                .tooltip("Put every panel back where it started")
+                .disabled_tooltip("The layout is already as it started"),
+        ]);
 
     let menus = vec![
-        Menu::new("File", [MenuItem::disabled("New"), MenuItem::disabled("Open"), MenuItem::disabled("Save")]),
-        Menu::new("Edit", [MenuItem::disabled("Undo"), MenuItem::disabled("Redo"), MenuItem::disabled("Preferences")]),
+        Menu::new("File", [todo("New"), todo("Open"), todo("Save")]),
+        Menu::new("Edit", [todo("Undo"), todo("Redo"), todo("Preferences")]),
         Menu::new("View", view_items),
-        Menu::new("Help", [MenuItem::new("About", move || about_open.set(true))]),
+        Menu::new("Help", [MenuItem::new("About", move || about_open.set(true)).tooltip("Show the app's name and version")]),
     ];
 
     view! {

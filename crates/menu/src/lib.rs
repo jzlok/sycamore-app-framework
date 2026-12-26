@@ -44,34 +44,126 @@ impl Menu {
 }
 
 /// One entry in a drop-down menu: a labelled item, or a divider line between items.
+///
+/// Items can carry a tooltip, and a different one for while they're greyed out:
+///
+/// ```ignore
+/// MenuItem::new("Save", save)
+///     .enabled_when(move || has_changes.get())
+///     .tooltip("Save your changes")
+///     .disabled_tooltip(move || format!("Nothing to save in {}", file_name.get_clone()))
+/// ```
 #[derive(Clone)]
 pub struct MenuItem(Entry);
 
 #[derive(Clone)]
 enum Entry {
-    /// Items without an action are shown disabled.
-    Item {
-        label: &'static str,
-        action: Option<Rc<dyn Fn()>>,
-    },
+    Item(Item),
     Separator,
+}
+
+#[derive(Clone)]
+struct Item {
+    label: &'static str,
+    /// Items without an action are always greyed out.
+    action: Option<Rc<dyn Fn()>>,
+    enabled: Option<Rc<dyn Fn() -> bool>>,
+    tooltip: Option<Text>,
+    disabled_tooltip: Option<Text>,
+}
+
+impl Item {
+    fn is_enabled(&self) -> bool {
+        self.action.is_some() && self.enabled.as_ref().map_or(true, |enabled| enabled())
+    }
+
+    /// The tooltip to show now: the greyed-out one while greyed out (if there is one).
+    fn current_tooltip(&self) -> String {
+        let text = if self.is_enabled() {
+            self.tooltip.as_ref()
+        } else {
+            self.disabled_tooltip.as_ref().or(self.tooltip.as_ref())
+        };
+        text.map(|text| text()).unwrap_or_default()
+    }
+}
+
+/// Tooltip text, worked out each time it's shown, so it can change as the app runs.
+type Text = Rc<dyn Fn() -> String>;
+
+/// Text for a tooltip: a fixed `&'static str` or `String`, or a closure returning a
+/// `String` for text that changes (it can read signals).
+pub trait IntoText {
+    fn into_text(self) -> Text;
+}
+
+impl IntoText for &'static str {
+    fn into_text(self) -> Text {
+        Rc::new(move || self.to_string())
+    }
+}
+
+impl IntoText for String {
+    fn into_text(self) -> Text {
+        Rc::new(move || self.clone())
+    }
+}
+
+impl<F: Fn() -> String + 'static> IntoText for F {
+    fn into_text(self) -> Text {
+        Rc::new(self)
+    }
 }
 
 impl MenuItem {
     pub fn new(label: &'static str, action: impl Fn() + 'static) -> Self {
-        Self(Entry::Item {
-            label,
-            action: Some(Rc::new(action)),
-        })
+        Self::item(label, Some(Rc::new(action)))
     }
 
+    /// An item that's always greyed out.
     pub fn disabled(label: &'static str) -> Self {
-        Self(Entry::Item { label, action: None })
+        Self::item(label, None)
     }
 
     /// A horizontal line, to divide a menu's items into groups.
     pub fn separator() -> Self {
         Self(Entry::Separator)
+    }
+
+    fn item(label: &'static str, action: Option<Rc<dyn Fn()>>) -> Self {
+        Self(Entry::Item(Item {
+            label,
+            action,
+            enabled: None,
+            tooltip: None,
+            disabled_tooltip: None,
+        }))
+    }
+
+    /// Greys the item out whenever `enabled` returns false. It's checked while the
+    /// menu is open, so it can read signals and the item follows them.
+    pub fn enabled_when(mut self, enabled: impl Fn() -> bool + 'static) -> Self {
+        if let Entry::Item(item) = &mut self.0 {
+            item.enabled = Some(Rc::new(enabled));
+        }
+        self
+    }
+
+    /// What the item does, shown when the pointer rests on it.
+    pub fn tooltip(mut self, text: impl IntoText) -> Self {
+        if let Entry::Item(item) = &mut self.0 {
+            item.tooltip = Some(text.into_text());
+        }
+        self
+    }
+
+    /// Shown instead of [`tooltip`](Self::tooltip) while the item is greyed out, say to
+    /// explain why.
+    pub fn disabled_tooltip(mut self, text: impl IntoText) -> Self {
+        if let Entry::Item(item) = &mut self.0 {
+            item.disabled_tooltip = Some(text.into_text());
+        }
+        self
     }
 }
 
@@ -146,14 +238,22 @@ fn menu(open_menu: Signal<Option<usize>>, id: usize, menu: Menu) -> View {
                     .iter()
                     .cloned()
                     .map(|MenuItem(entry)| match entry {
-                        Entry::Item { label, action } => {
-                            let disabled = action.is_none();
+                        Entry::Item(item) => {
+                            let label = item.label;
+                            let item = Rc::new(item);
+                            let (for_disabled, for_title) = (item.clone(), item.clone());
+                            // Greyed-out items use aria-disabled rather than `disabled`: browsers
+                            // don't show tooltips on disabled buttons, and here they explain why.
                             view! {
                                 button(
-                                    disabled=disabled,
+                                    aria-disabled=move || (!for_disabled.is_enabled()).to_string(),
+                                    title=move || for_title.current_tooltip(),
                                     on:click=move |_| {
+                                        if !item.is_enabled() {
+                                            return;
+                                        }
                                         open_menu.set(None);
-                                        if let Some(action) = &action {
+                                        if let Some(action) = &item.action {
                                             action();
                                         }
                                     },
