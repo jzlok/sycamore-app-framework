@@ -20,6 +20,10 @@
 .tab-strip {
   display: flex;
   flex: none;
+  /* Tabs that don't fit a narrow pane scroll sideways (wheel or trackpad) within it,
+     rather than spilling over its neighbours. */
+  overflow-x: auto;
+  scrollbar-width: none;
   background: var(--chrome);
   border-bottom: 1px solid var(--border);
   font-size: 13px;
@@ -41,6 +45,10 @@
   text-transform: uppercase;
   color: var(--muted);
   user-select: none;
+  /* A name too long for a narrow pane is cut short. */
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   /* Drag it to move the pane beside another. */
   cursor: grab;
   touch-action: none;
@@ -53,6 +61,8 @@
 
 .tab {
   display: flex;
+  flex: none;
+  white-space: nowrap;
   align-items: center;
   gap: 6px;
   padding: 6px 10px;
@@ -170,6 +180,8 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  /* However small it's made, nothing in a pane spills over its neighbours. */
+  overflow: hidden;
 }
 
 /* Between a pane's top and bottom toolbars: its left and right toolbars either side of
@@ -200,6 +212,7 @@
 .toolbar {
   display: flex;
   flex: none;
+  overflow: hidden;
   gap: 2px;
   padding: 3px 4px;
   background: var(--chrome);
@@ -513,4 +526,9 @@
 .file-drop.refused {
   background: linear-gradient(rgba(220, 70, 70, 0.15), rgba(220, 70, 70, 0.15)), var(--raised);
   border: 1px dashed rgba(220, 70, 70, 0.8);
+}
+
+/* No scrollbar for tabs scrolled sideways (WebKit, as in Tauri). */
+.tab-strip::-webkit-scrollbar {
+  display: none;
 }

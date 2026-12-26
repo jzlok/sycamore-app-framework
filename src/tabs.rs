@@ -24,6 +24,10 @@ const SOURCE: &str = include_str!("tabs.rs");
 #[derive(Clone, Copy)]
 pub struct Tab1Level(pub Signal<f64>);
 
+/// Where Flexible's context menu is open, if it is: set by right-clicking the pane.
+#[derive(Clone, Copy)]
+pub struct FlexibleMenu(pub Signal<Option<(f64, f64)>>);
+
 /// Whether other tabs may dock into the Workspace pane, switched from the View menu.
 #[derive(Clone, Copy)]
 pub struct WorkspaceDocking(pub Signal<bool>);
@@ -404,13 +408,19 @@ impl Tab for TabId {
     }
 }
 
+/// The first of `tab(0)`, `tab(1)` and so on that isn't open: Flexible's next content, say.
+/// Tracks the layout.
+pub fn next_tab(layout: DockLayout<TabId>, tab: fn(u8) -> TabId) -> Option<TabId> {
+    (0..MANY).map(tab).find(|&tab| !layout.is_open(tab))
+}
+
 /// A button, labelled `label`, adding the first of `tab(0)`, `tab(1)` and so on that
 /// isn't open to the tabs of the pane with the id `pane`: a family's children, say, or
 /// Flexible's content. Greyed out once they all are.
 #[component(inline_props)]
 fn AddTab(label: &'static str, pane: &'static str, tab: fn(u8) -> TabId) -> View {
     let layout = use_context::<DockLayout<TabId>>();
-    let next = move || (0..MANY).map(tab).find(|&tab| !layout.is_open(tab));
+    let next = move || next_tab(layout, tab);
     view! {
         button(
             class="add-tab",
@@ -488,6 +498,7 @@ pub fn default_layout() -> DockTree<TabId> {
     let WorkspaceDocking(workspace_docking) = use_context::<WorkspaceDocking>();
     let RightPaneLoneTab(right_lone_tab) = use_context::<RightPaneLoneTab>();
     let LayoutSlot(layout) = use_context::<LayoutSlot>();
+    let FlexibleMenu(flexible_menu) = use_context::<FlexibleMenu>();
     let log = use_context::<ActionLog>();
     // Its tabs start empty, showing their description in the middle, and take any tab.
     // While empty, its tooltip explains its rule, with the code below.
@@ -659,7 +670,9 @@ pub fn default_layout() -> DockTree<TabId> {
         .name("Flexible, but not on Content")
         .name_tooltip("Flexible: move it anywhere, put anything beside it, but it takes only its own content.")
         // A toolbar down its right side, with its Add Content button.
-        .toolbar(Edge::Right, || view! { AddTab(label="Add Content", pane="flexible", tab=TabId::Content) });
+        .toolbar(Edge::Right, || view! { AddTab(label="Add Content", pane="flexible", tab=TabId::Content) })
+        // Right-clicked, it opens its context menu (in app.rs) where the pointer is.
+        .on_context_menu(move |x, y| flexible_menu.set(Some((x, y))));
     let flexible_tabs = Tabs::new([])
         .name("Flexible Content")
         .description("Only my own content goes here.")

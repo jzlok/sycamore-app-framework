@@ -1,6 +1,6 @@
 [package]
 name = "menu"
-description = "A menu bar of drop-down menus (Sycamore)."
+description = "A menu bar of drop-down menus, and context menus (Sycamore)."
 version = "0.1.0"
 edition = "2021"
 
@@ -18,8 +18,14 @@ wasm-bindgen = "0.2"
 version = "0.3"
 features = [
     "AddEventListenerOptions",
+    "CssStyleDeclaration",
     "Document",
+    "DomRect",
+    "Element",
     "Event",
     "EventTarget",
+    "HtmlElement",
+    "KeyboardEvent",
     "Node",
+    "Window",
 ]

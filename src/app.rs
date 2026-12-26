@@ -12,13 +12,16 @@ use std::rc::Rc;
 
 use dock::{Dock, DockLayout};
 use filedrop::{window_file_drop, FileDrop};
-use menu::{Menu, MenuBar, MenuItem};
+use menu::{ContextMenu, Menu, MenuBar, MenuItem};
 use sycamore::prelude::*;
 use widgets::Slider;
 
 use crate::dialogs::{AboutDialog, ConfirmDialog, PopupDialog, WindowDropDialog};
 use crate::log::ActionLog;
-use crate::tabs::{default_layout, AwayChildren, LayoutSlot, RightPaneLoneTab, Tab1Level, WorkspaceDocking, PANES};
+use crate::tabs::{
+    default_layout, next_tab, AwayChildren, FlexibleMenu, LayoutSlot, RightPaneLoneTab, Tab1Level, TabId,
+    WorkspaceDocking, PANES,
+};
 use crate::source::example;
 
 const SOURCE: &str = include_str!("app.rs");
@@ -62,6 +65,8 @@ pub fn App() -> View {
     provide_context(AwayChildren::new());
     let layout_slot = create_signal(None);
     provide_context(LayoutSlot(layout_slot));
+    let flexible_menu = create_signal(None);
+    provide_context(FlexibleMenu(flexible_menu));
     // After the switches above: the layout's panes read them.
     let layout = DockLayout::new(default_layout());
     layout_slot.set(Some(layout));
@@ -127,6 +132,26 @@ pub fn App() -> View {
                 .disabled_tooltip("The layout is already as it started"),
         ]);
 
+    // Flexible's context menu, opened by right-clicking it: for show, but for Add Content.
+    // Right-click near the window's edges and it opens the other side of the pointer.
+    let pretend = move |name: &'static str| move || log.record(&format!("Flexible's context menu: {name}"));
+    let flexible_items = vec![
+        MenuItem::new("Cut", pretend("Cut")).tooltip("Pretends to cut, and says so in the Log"),
+        MenuItem::new("Copy", pretend("Copy")).tooltip("Pretends to copy, and says so in the Log"),
+        MenuItem::disabled("Paste").disabled_tooltip("Nothing to paste: this menu is for show"),
+        MenuItem::separator(),
+        MenuItem::new("Add Content", move || {
+            if let Some(next) = next_tab(layout, TabId::Content) {
+                layout.add_tab("flexible", next);
+            }
+        })
+        .enabled_when(move || next_tab(layout, TabId::Content).is_some())
+        .tooltip("Add a content tab to Flexible, as its toolbar's button does")
+        .disabled_tooltip("Flexible has all its content"),
+        MenuItem::separator(),
+        MenuItem::new("Properties\u{2026}", pretend("Properties")).tooltip("Pretends to show properties"),
+    ];
+
     let menus = vec![
         Menu::new("File", [todo("New"), todo("Open"), todo("Save")]),
         Menu::new("Edit", [todo("Undo"), todo("Redo"), todo("Preferences")]),
@@ -166,6 +191,7 @@ pub fn App() -> View {
             PopupDialog(open=popup_open)
             ConfirmDialog(open=confirm_open)
             WindowDropDialog(open=window_drop_open)
+            ContextMenu(at=flexible_menu, items=flexible_items)
         }
     }
 }

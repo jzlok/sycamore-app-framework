@@ -529,6 +529,7 @@ pub struct Pane {
     allow_tabs: Option<Rc<dyn Fn() -> bool>>,
     file_drop: Option<FileDrop>,
     toolbars: Vec<(Edge, Rc<dyn Fn() -> View>)>,
+    on_context_menu: Option<Rc<dyn Fn(f64, f64)>>,
     component: Option<Component>,
 }
 
@@ -549,6 +550,7 @@ impl Default for Pane {
             allow_tabs: None,
             file_drop: None,
             toolbars: Vec::new(),
+            on_context_menu: None,
             component: None,
         }
     }
@@ -718,6 +720,14 @@ impl Pane {
     pub fn toolbar(mut self, edge: Edge, view: impl Fn() -> View + 'static) -> Self {
         self.toolbars.retain(|&(side, _)| side != edge);
         self.toolbars.push((edge, Rc::new(view)));
+        self
+    }
+
+    /// Called with where the pointer is, in the window, when the pane is right-clicked (or
+    /// its context menu asked for otherwise), in place of the browser's own menu: say to
+    /// open a context menu there (the `menu` crate's `ContextMenu`).
+    pub fn on_context_menu(mut self, open: impl Fn(f64, f64) + 'static) -> Self {
+        self.on_context_menu = Some(Rc::new(open));
         self
     }
 
@@ -1547,6 +1557,13 @@ fn render_leaf<T: Tab>(id: u32, pane: Pane, tabs: Option<Tabs<T>>, ctx: DockCtx<
             file_over.set(None);
         }
     };
+    let context_menu = pane.on_context_menu.clone();
+    let open_context_menu = move |e: web_sys::MouseEvent| {
+        if let Some(open) = &context_menu {
+            e.prevent_default();
+            open(e.client_x() as f64, e.client_y() as f64);
+        }
+    };
     let docking_tabs = tabs.clone();
     let docking_pane = pane.clone();
     let strip_tabs = tabs.clone();
@@ -1566,7 +1583,13 @@ fn render_leaf<T: Tab>(id: u32, pane: Pane, tabs: Option<Tabs<T>>, ctx: DockCtx<
         [Edge::Top, Edge::Left, Edge::Right, Edge::Bottom].map(|edge| pane.toolbar_at(edge));
 
     view! {
-        div(class=class, on:dragenter=files_over.clone(), on:dragover=files_over, on:drop=files_dropped) {
+        div(
+            class=class,
+            on:dragenter=files_over.clone(),
+            on:dragover=files_over,
+            on:drop=files_dropped,
+            on:contextmenu=open_context_menu,
+        ) {
             // An `Option` prop is set by its value, so a bar with no tab leaves it out.
             (match (bar_name, bar_tab) {
                 (Some(name), Some(tab)) => view! {
