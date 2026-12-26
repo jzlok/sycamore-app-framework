@@ -4,7 +4,11 @@
 //! ```ignore
 //! view! {
 //!     MenuBar(menus=vec![
-//!         Menu::new("File", [MenuItem::disabled("Open"), MenuItem::new("Quit", quit)]),
+//!         Menu::new("File", [
+//!             MenuItem::disabled("Open"),
+//!             MenuItem::separator(),
+//!             MenuItem::new("Quit", quit),
+//!         ]),
 //!     ])
 //! }
 //! ```
@@ -39,23 +43,35 @@ impl Menu {
     }
 }
 
-/// What a menu item shows and does. Items without an action are shown disabled.
+/// One entry in a drop-down menu: a labelled item, or a divider line between items.
 #[derive(Clone)]
-pub struct MenuItem {
-    label: &'static str,
-    action: Option<Rc<dyn Fn()>>,
+pub struct MenuItem(Entry);
+
+#[derive(Clone)]
+enum Entry {
+    /// Items without an action are shown disabled.
+    Item {
+        label: &'static str,
+        action: Option<Rc<dyn Fn()>>,
+    },
+    Separator,
 }
 
 impl MenuItem {
     pub fn new(label: &'static str, action: impl Fn() + 'static) -> Self {
-        Self {
+        Self(Entry::Item {
             label,
             action: Some(Rc::new(action)),
-        }
+        })
     }
 
     pub fn disabled(label: &'static str) -> Self {
-        Self { label, action: None }
+        Self(Entry::Item { label, action: None })
+    }
+
+    /// A horizontal line, to divide a menu's items into groups.
+    pub fn separator() -> Self {
+        Self(Entry::Separator)
     }
 }
 
@@ -129,19 +145,22 @@ fn menu(open_menu: Signal<Option<usize>>, id: usize, menu: Menu) -> View {
                 let buttons: Vec<View> = items
                     .iter()
                     .cloned()
-                    .map(|MenuItem { label, action }| {
-                        let disabled = action.is_none();
-                        view! {
-                            button(
-                                disabled=disabled,
-                                on:click=move |_| {
-                                    open_menu.set(None);
-                                    if let Some(action) = &action {
-                                        action();
-                                    }
-                                },
-                            ) { (label) }
+                    .map(|MenuItem(entry)| match entry {
+                        Entry::Item { label, action } => {
+                            let disabled = action.is_none();
+                            view! {
+                                button(
+                                    disabled=disabled,
+                                    on:click=move |_| {
+                                        open_menu.set(None);
+                                        if let Some(action) = &action {
+                                            action();
+                                        }
+                                    },
+                                ) { (label) }
+                            }
                         }
+                        Entry::Separator => view! { div(class="menu-separator", role="separator") },
                     })
                     .collect();
                 view! {

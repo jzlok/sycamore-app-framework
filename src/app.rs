@@ -23,7 +23,7 @@ pub fn App() -> View {
     let view_items = PanelId::ALL
         .into_iter()
         .map(|panel| MenuItem::new(panel.title(), move || layout.show(panel)))
-        .chain([MenuItem::new("Reset Layout", move || layout.reset())]);
+        .chain([MenuItem::separator(), MenuItem::new("Reset Layout", move || layout.reset())]);
 
     let menus = vec![
         Menu::new("File", [MenuItem::disabled("New"), MenuItem::disabled("Open"), MenuItem::disabled("Save")]),

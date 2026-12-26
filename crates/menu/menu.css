@@ -67,3 +67,12 @@
 .menu-bar .menu-dropdown button:disabled:hover {
   background: none;
 }
+
+/* Drawn from the muted text colour, faded: --border is too close to the
+   drop-down's own background in the dark theme to show up. */
+.menu-bar .menu-separator {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--muted);
+  opacity: 0.35;
+}
