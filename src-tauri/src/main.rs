@@ -2,5 +2,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    sycamore_tauri_web_template_lib::run()
+    sycamore_app_framework_lib::run()
 }

@@ -1,5 +1,5 @@
-# Tauri + Sycamore Web and App Template
-**[Live demo](https://jzlok.github.io/sycamore-tauri-web-template/)**: the web build of this template, deployed to GitHub Pages on every push to `master` by [.github/workflows/pages.yml](.github/workflows/pages.yml).
+# Sycamore App Framework
+**[Live demo](https://jzlok.github.io/sycamore-app-framework/)**: the web build of this template, deployed to GitHub Pages on every push to `master` by [.github/workflows/pages.yml](.github/workflows/pages.yml).
 
 This template should help get you started using Rust to develop standalone ([Tauri](https://v2.tauri.app/)) apps and web applications, both using [Sycamore](https://sycamore.dev/) for UI.
 
@@ -28,8 +28,8 @@ The repo is a two-crate workspace: the root crate is the Sycamore frontend (comp
 You can also fall back to plain `cargo` for compilation checks without invoking trunk or tauri-cli:
 
 ```sh
-cargo build -p sycamore-tauri-web-template-ui --target wasm32-unknown-unknown  # frontend
-cargo build -p sycamore-tauri-web-template                                    # tauri backend
+cargo build -p sycamore-app-framework-ui --target wasm32-unknown-unknown  # frontend
+cargo build -p sycamore-app-framework                                    # tauri backend
 ```
 
 ## Docking window layout
@@ -43,7 +43,7 @@ These live in their own crates under `crates/`, so you can keep or drop each one
 |---|---|---|
 | [`panel`](crates/panel) | The `Panel` trait: a tab title and content | `crates/panel/panel.css` |
 | [`dock`](crates/dock) | `Dock`, `DockLayout` and `DockTree` (depends on `panel`) | `crates/dock/dock.css` |
-| [`menu`](crates/menu) | `MenuBar`, `Menu` and `MenuItem` | `crates/menu/menu.css` |
+| [`menu`](crates/menu) | `MenuBar`, `Menu` and `MenuItem`. An open menu closes on a click outside the menu bar; the `sticky-menus` feature keeps it open instead | `crates/menu/menu.css` |
 | [`dialog`](crates/dialog) | `Dialog`: a basic modal with an OK button (used for **Help → About**) | `crates/dialog/dialog.css` |
 
 The app's own panels are in [src/panels.rs](src/panels.rs): add a `PanelId` variant, give it a title and content in its `Panel` impl, then place it in `default_layout`. The menus are built in [src/app.rs](src/app.rs). Panel content is rebuilt whenever the layout changes, so keep any long-lived state in context (signals) rather than inside a panel.

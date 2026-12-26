@@ -8,21 +8,27 @@
 //! app's panels are in [`crate::panels`].
 
 use dialog::Dialog;
-use dock::{Dock, DockLayout};
+use dock::{Dock, DockLayout, Panel};
 use menu::{Menu, MenuBar, MenuItem};
 use sycamore::prelude::*;
 
-use crate::panels::default_layout;
+use crate::panels::{default_layout, PanelId};
 
 #[component]
 pub fn App() -> View {
     let layout = DockLayout::new(default_layout());
     let about_open = create_signal(false);
 
+    // View lists every panel, to bring it to the front or reopen it once closed.
+    let view_items = PanelId::ALL
+        .into_iter()
+        .map(|panel| MenuItem::new(panel.title(), move || layout.show(panel)))
+        .chain([MenuItem::new("Reset Layout", move || layout.reset())]);
+
     let menus = vec![
         Menu::new("File", [MenuItem::disabled("New"), MenuItem::disabled("Open"), MenuItem::disabled("Save")]),
         Menu::new("Edit", [MenuItem::disabled("Undo"), MenuItem::disabled("Redo"), MenuItem::disabled("Preferences")]),
-        Menu::new("View", [MenuItem::new("Reset Layout", move || layout.reset())]),
+        Menu::new("View", view_items),
         Menu::new("Help", [MenuItem::new("About", move || about_open.set(true))]),
     ];
 
@@ -31,7 +37,7 @@ pub fn App() -> View {
             MenuBar(menus=menus)
             Dock(layout=layout)
             Dialog(open=about_open, title="About") {
-                p { "Rust, Tauri and Sycamore Web/App Template" }
+                p { "Sycamore App Framework" }
                 p(class="panel-hint") { (format!("Version {}", env!("CARGO_PKG_VERSION"))) }
             }
         }

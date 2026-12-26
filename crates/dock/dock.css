@@ -43,6 +43,34 @@
   color: var(--fg);
 }
 
+.tab-close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-right: -4px;
+  border-radius: 3px;
+  font-size: 14px;
+  opacity: 0.5;
+  cursor: pointer;
+}
+
+.tab-close:hover {
+  opacity: 1;
+  background: var(--border);
+}
+
+.dock-empty {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  color: var(--muted);
+  user-select: none;
+}
+
 .split {
   display: flex;
   flex: 1 1 auto;
@@ -64,6 +92,8 @@
   min-height: 0;
 }
 
+.dock-body > .leaf,
+.dock-body > .split,
 .split-item > .leaf,
 .split-item > .split {
   flex: 1 1 auto;

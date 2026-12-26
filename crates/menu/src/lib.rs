@@ -9,6 +9,14 @@
 //! }
 //! ```
 //!
+//! An open menu closes when an item is picked, when its button in the bar is
+//! clicked again, or when anything outside the menu bar is clicked. To keep it
+//! open on outside clicks, enable this crate's `sticky-menus` feature:
+//!
+//! ```toml
+//! menu = { path = "crates/menu", features = ["sticky-menus"] }
+//! ```
+//!
 //! Styles are in `menu.css`, next to this crate's `Cargo.toml`.
 
 use std::rc::Rc;
@@ -54,6 +62,10 @@ impl MenuItem {
 #[component(inline_props)]
 pub fn MenuBar(menus: Vec<Menu>) -> View {
     let open_menu = create_signal(None::<usize>);
+    let bar_ref = create_node_ref();
+    #[cfg(not(feature = "sticky-menus"))]
+    dismiss_on_outside_click(bar_ref, open_menu);
+
     let menus: Vec<View> = menus
         .into_iter()
         .enumerate()
@@ -61,8 +73,44 @@ pub fn MenuBar(menus: Vec<Menu>) -> View {
         .collect();
 
     view! {
-        nav(class="menu-bar") { (menus) }
+        nav(class="menu-bar", r#ref=bar_ref) { (menus) }
     }
+}
+
+/// Closes the open menu whenever the pointer goes down outside the menu bar.
+#[cfg(not(feature = "sticky-menus"))]
+fn dismiss_on_outside_click(bar_ref: NodeRef, open_menu: Signal<Option<usize>>) {
+    use wasm_bindgen::closure::Closure;
+    use wasm_bindgen::JsCast;
+
+    let listener = Closure::<dyn Fn(web_sys::Event)>::new(move |e: web_sys::Event| {
+        if open_menu.get_untracked().is_none() {
+            return;
+        }
+        let target = e.target().and_then(|t| t.dyn_into::<web_sys::Node>().ok());
+        let inside = bar_ref.try_get().is_some_and(|bar| bar.contains(target.as_ref()));
+        if !inside {
+            open_menu.set(None);
+        }
+    });
+
+    // Listen in the capture phase, so it still fires for elements that stop the
+    // event propagating (such as a dock tab's close button).
+    let options = web_sys::AddEventListenerOptions::new();
+    options.set_capture(true);
+    let document = document();
+    let _ = document.add_event_listener_with_callback_and_add_event_listener_options(
+        "pointerdown",
+        listener.as_ref().unchecked_ref(),
+        &options,
+    );
+    on_cleanup(move || {
+        let _ = document.remove_event_listener_with_callback_and_bool(
+            "pointerdown",
+            listener.as_ref().unchecked_ref(),
+            true,
+        );
+    });
 }
 
 fn menu(open_menu: Signal<Option<usize>>, id: usize, menu: Menu) -> View {

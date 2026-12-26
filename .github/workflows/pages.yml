@@ -29,7 +29,7 @@ jobs:
     # Repos created from this template get this workflow too; it only runs here
     # so they don't start with a failing check before they've enabled Pages.
     # Remove this line in your own repo to publish its demo as well.
-    if: github.repository == 'jzlok/sycamore-tauri-web-template'
+    if: github.repository == 'jzlok/sycamore-app-framework'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

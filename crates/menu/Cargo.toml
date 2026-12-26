@@ -4,5 +4,22 @@ description = "A menu bar of drop-down menus (Sycamore)."
 version = "0.1.0"
 edition = "2021"
 
+[features]
+# By default an open menu closes when you click anywhere outside the menu bar.
+# `sticky-menus` turns that off: an open menu then stays open until you pick an
+# item or click its button in the bar again.
+sticky-menus = []
+
 [dependencies]
 sycamore = "0.9"
+wasm-bindgen = "0.2"
+
+[dependencies.web-sys]
+version = "0.3"
+features = [
+    "AddEventListenerOptions",
+    "Document",
+    "Event",
+    "EventTarget",
+    "Node",
+]

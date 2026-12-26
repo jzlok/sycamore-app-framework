@@ -1,7 +1,8 @@
 //! This app's panels, and where they start in the dock.
 //!
-//! To add a panel: add a [`PanelId`] variant, give it a title and content in the
-//! [`Panel`] impl, and place it in [`default_layout`].
+//! To add a panel: add a [`PanelId`] variant (and list it in [`PanelId::ALL`]),
+//! give it a title and content in the [`Panel`] impl, and place it in
+//! [`default_layout`].
 
 use dock::{DockTree, Panel};
 use sycamore::prelude::*;
@@ -12,6 +13,11 @@ pub enum PanelId {
     Panel2,
     Panel3,
     Panel4,
+}
+
+impl PanelId {
+    /// Every panel, in the order the View menu lists them.
+    pub const ALL: [PanelId; 4] = [PanelId::Panel1, PanelId::Panel2, PanelId::Panel3, PanelId::Panel4];
 }
 
 impl Panel for PanelId {

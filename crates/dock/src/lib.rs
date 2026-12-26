@@ -1,5 +1,6 @@
 //! Docking: tabbed panels in a tree of resizable splits. Drag a tab onto another
 //! panel to merge it as a tab (centre / tab strip) or split that panel (edges).
+//! Each tab has a close button; [`DockLayout::show`] brings a closed panel back.
 //!
 //! The app supplies the panels by implementing [`Panel`] (from the `panel` crate),
 //! describes where they start with a [`DockTree`], and renders a [`Dock`] for the
@@ -135,7 +136,8 @@ impl<P: Panel> DockTree<P> {
 /// A dock's live layout. It is `Copy`, so it can be shared (for instance as context)
 /// with things outside the [`Dock`], such as a menu that resets it.
 pub struct DockLayout<P: 'static> {
-    tree: Signal<DockNode<P>>,
+    /// `None` once every panel has been closed.
+    tree: Signal<Option<DockNode<P>>>,
     initial: Signal<DockNode<P>>,
     next_id: Signal<u32>,
 }
@@ -154,15 +156,33 @@ impl<P: Panel> DockLayout<P> {
         let mut next_id = 0;
         assign_ids(&mut root, &mut next_id);
         Self {
-            tree: create_signal(root.clone()),
+            tree: create_signal(Some(root.clone())),
             initial: create_signal(root),
             next_id: create_signal(next_id),
         }
     }
 
-    /// Puts every panel back where it started.
+    /// Puts every panel back where it started, reopening any that were closed.
     pub fn reset(&self) {
-        self.tree.set(self.initial.get_clone());
+        self.tree.set(Some(self.initial.get_clone()));
+    }
+
+    /// Brings `panel` to the front: the active tab of its group if it's open, otherwise
+    /// reopened as a new tab in the first (top-left) group.
+    pub fn show(&self, panel: P) {
+        let next_id = self.next_id;
+        self.tree.update(|root| {
+            show_panel(root, panel, || {
+                let id = next_id.get();
+                next_id.set(id + 1);
+                id
+            })
+        });
+    }
+
+    /// Closes `panel`, if it's open.
+    pub fn close(&self, panel: P) {
+        close_panel(self.tree, panel);
     }
 }
 
@@ -181,7 +201,7 @@ fn assign_ids<P>(node: &mut DockNode<P>, next_id: &mut u32) {
 }
 
 struct DockCtx<P: 'static> {
-    tree: Signal<DockNode<P>>,
+    tree: Signal<Option<DockNode<P>>>,
     dragging: Signal<Option<DragPayload<P>>>,
     drag_start: Signal<Option<(P, u32, f64, f64)>>,
     drag_pos: Signal<(f64, f64)>,
@@ -216,7 +236,10 @@ pub fn Dock<P: Panel>(layout: DockLayout<P>) -> View {
     view! {
         div(class="dock") {
             div(class="dock-body") {
-                (render_tree(&ctx_tree.tree.get_clone(), Vec::new(), ctx_tree.clone()))
+                (match ctx_tree.tree.get_clone() {
+                    Some(root) => render_tree(&root, Vec::new(), ctx_tree.clone()),
+                    None => view! { div(class="dock-empty") { "No panels open" } },
+                })
             }
             (if let Some(payload) = ctx_ghost.dragging.get() {
                 let (x, y) = ctx_ghost.drag_pos.get();
@@ -367,7 +390,7 @@ fn commit_resize<P: Panel>(
 ) {
     let (weight_a, weight_b) = compute_new_weights(dir, state, client_x, client_y);
     ctx.tree.update(|root| {
-        if let Some(children) = split_children_at(root, split_path) {
+        if let Some(children) = root.as_mut().and_then(|root| split_children_at(root, split_path)) {
             if let Some(pair) = children.get_mut(pair_index) {
                 pair.0 = weight_a;
             }
@@ -452,7 +475,15 @@ fn render_leaf<P: Panel>(id: u32, tabs: Vec<P>, active: P, ctx: DockCtx<P>) -> V
                                 }
                             },
                         ) {
-                            (panel_id.title())
+                            span(class="tab-title") { (panel_id.title()) }
+                            span(
+                                class="tab-close",
+                                title="Close",
+                                // Keep the tab from treating this as the start of a drag or a
+                                // click to activate it.
+                                on:pointerdown=|e: PointerEvent| e.stop_propagation(),
+                                on:click=move |_| close_panel(ctx.tree, panel_id),
+                            ) { "\u{d7}" }
                         }
                     }
                 }).collect::<Vec<_>>())
@@ -518,7 +549,11 @@ fn hit_test(client_x: f64, client_y: f64) -> Option<(u32, Zone)> {
 }
 
 fn set_active<P: Panel>(ctx: &DockCtx<P>, leaf_id: u32, panel: P) {
-    ctx.tree.update(|root| set_active_node(root, leaf_id, panel));
+    ctx.tree.update(|root| {
+        if let Some(root) = root {
+            set_active_node(root, leaf_id, panel);
+        }
+    });
 }
 
 fn set_active_node<P: Panel>(node: &mut DockNode<P>, leaf_id: u32, panel: P) {
@@ -538,7 +573,7 @@ fn handle_drop<P: Panel>(ctx: &DockCtx<P>, payload: DragPayload<P>, target_leaf:
     // re-inserted into, silently losing the panel -- skip instead.
     let skip = ctx.tree.with(|root| {
         matches!(
-            find_leaf(root, target_leaf),
+            root.as_ref().and_then(|root| find_leaf(root, target_leaf)),
             Some(DockNode::Leaf { tabs, .. }) if tabs.len() == 1 && tabs[0] == payload.panel
         )
     });
@@ -550,7 +585,9 @@ fn handle_drop<P: Panel>(ctx: &DockCtx<P>, payload: DragPayload<P>, target_leaf:
 
 fn move_panel<P: Panel>(ctx: &DockCtx<P>, panel: P, target_leaf: u32, zone: Zone) {
     ctx.tree.update(|root| {
-        let removed = remove_panel(root, panel).unwrap_or_else(|| {
+        // A drag starts from a tab, so there is always a tree to move it within.
+        let Some(node) = root.as_ref() else { return };
+        let removed = remove_panel(node, panel).unwrap_or_else(|| {
             let id = ctx.next_id.get();
             ctx.next_id.set(id + 1);
             DockNode::Leaf {
@@ -559,8 +596,59 @@ fn move_panel<P: Panel>(ctx: &DockCtx<P>, panel: P, target_leaf: u32, zone: Zone
                 active: panel,
             }
         });
-        *root = insert_panel(&removed, target_leaf, zone, panel, ctx.next_id);
+        *root = Some(insert_panel(&removed, target_leaf, zone, panel, ctx.next_id));
     });
+}
+
+fn close_panel<P: Panel>(tree: Signal<Option<DockNode<P>>>, panel: P) {
+    tree.update(|root| *root = root.as_ref().and_then(|node| remove_panel(node, panel)));
+}
+
+/// Makes `panel` the active tab of its group, or adds it to the first group if it isn't
+/// open. `new_id` supplies a leaf id when the dock is empty and a new group is needed.
+fn show_panel<P: Panel>(root: &mut Option<DockNode<P>>, panel: P, new_id: impl FnOnce() -> u32) {
+    match root {
+        Some(node) => {
+            if !activate_panel(node, panel) {
+                add_to_first_leaf(node, panel);
+            }
+        }
+        None => {
+            *root = Some(DockNode::Leaf {
+                id: new_id(),
+                tabs: vec![panel],
+                active: panel,
+            })
+        }
+    }
+}
+
+/// Makes `panel` the active tab of the group holding it. False if no group holds it.
+fn activate_panel<P: Panel>(node: &mut DockNode<P>, panel: P) -> bool {
+    match node {
+        DockNode::Leaf { tabs, active, .. } => {
+            let found = tabs.contains(&panel);
+            if found {
+                *active = panel;
+            }
+            found
+        }
+        DockNode::Split { children, .. } => children.iter_mut().any(|(_, c)| activate_panel(c, panel)),
+    }
+}
+
+fn add_to_first_leaf<P: Panel>(node: &mut DockNode<P>, panel: P) {
+    match node {
+        DockNode::Leaf { tabs, active, .. } => {
+            tabs.push(panel);
+            *active = panel;
+        }
+        DockNode::Split { children, .. } => {
+            if let Some((_, child)) = children.first_mut() {
+                add_to_first_leaf(child, panel);
+            }
+        }
+    }
 }
 
 fn find_leaf<P>(node: &DockNode<P>, id: u32) -> Option<&DockNode<P>> {
@@ -682,5 +770,67 @@ mod tests {
         // One pane too small can grow, as far as the other can shrink
         let (a, b) = compute_new_weights(SplitDir::Row, resize(50.0, 150.0), 1000.0, 0.0);
         assert_eq!((a * 100.0, b * 100.0), (120.0, MIN_PANE_SIZE));
+    }
+
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    enum Test {
+        A,
+        B,
+        C,
+    }
+
+    impl Panel for Test {
+        fn title(self) -> &'static str {
+            "test"
+        }
+
+        fn content(self) -> View {
+            View::new()
+        }
+    }
+
+    fn leaf(id: u32, tabs: &[Test]) -> DockNode<Test> {
+        DockNode::Leaf { id, tabs: tabs.to_vec(), active: tabs[0] }
+    }
+
+    /// Each group's tabs and active tab, top-left first.
+    fn groups(node: &DockNode<Test>) -> Vec<(Vec<Test>, Test)> {
+        match node {
+            DockNode::Leaf { tabs, active, .. } => vec![(tabs.clone(), *active)],
+            DockNode::Split { children, .. } => children.iter().flat_map(|(_, c)| groups(c)).collect(),
+        }
+    }
+
+    fn row(children: Vec<DockNode<Test>>) -> DockNode<Test> {
+        DockNode::Split { dir: SplitDir::Row, children: children.into_iter().map(|c| (1.0, c)).collect() }
+    }
+
+    #[test]
+    fn closing_panels() {
+        let tree = row(vec![leaf(0, &[Test::A, Test::B]), leaf(1, &[Test::C])]);
+        // Closing the active tab activates the group's next one
+        let tree = remove_panel(&tree, Test::A).unwrap();
+        assert_eq!(groups(&tree), vec![(vec![Test::B], Test::B), (vec![Test::C], Test::C)]);
+        // Closing a group's last tab removes the group, and the split it leaves with one child
+        let tree = remove_panel(&tree, Test::C).unwrap();
+        assert!(matches!(tree, DockNode::Leaf { id: 0, .. }));
+        // Closing the last panel of all leaves nothing
+        assert!(remove_panel(&tree, Test::B).is_none());
+    }
+
+    #[test]
+    fn showing_panels() {
+        let mut root = Some(row(vec![leaf(0, &[Test::A, Test::B]), leaf(1, &[Test::C])]));
+        // An open panel is brought to the front of its group, with nothing added
+        show_panel(&mut root, Test::B, || unreachable!());
+        assert_eq!(groups(root.as_ref().unwrap()), vec![(vec![Test::A, Test::B], Test::B), (vec![Test::C], Test::C)]);
+        // A closed one comes back as the active tab of the first group
+        root = remove_panel(root.as_ref().unwrap(), Test::C);
+        show_panel(&mut root, Test::C, || unreachable!());
+        assert_eq!(groups(root.as_ref().unwrap()), vec![(vec![Test::A, Test::B, Test::C], Test::C)]);
+        // Into an empty dock, it comes back as a new group
+        let mut root = None;
+        show_panel(&mut root, Test::A, || 7);
+        assert!(matches!(root, Some(DockNode::Leaf { id: 7, active: Test::A, .. })));
     }
 }
