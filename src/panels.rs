@@ -7,6 +7,8 @@
 use dock::{DockTree, Panel};
 use sycamore::prelude::*;
 
+use crate::dialogs::DialogLog;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PanelId {
     Panel1,
@@ -25,7 +27,7 @@ impl Panel for PanelId {
         match self {
             PanelId::Panel1 => "Panel 1",
             PanelId::Panel2 => "Panel 2",
-            PanelId::Panel3 => "Panel 3",
+            PanelId::Panel3 => "Log",
             PanelId::Panel4 => "Panel 4",
         }
     }
@@ -38,6 +40,15 @@ impl Panel for PanelId {
                     p(class="panel-hint") { "Drag a tab onto another panel to dock it there." }
                 }
             },
+            PanelId::Panel3 => {
+                let log = use_context::<DialogLog>();
+                view! {
+                    div(class="panel") {
+                        p(class="panel-hint") { (PanelId::Panel3.title()) }
+                        p { "Last dialog action: " (log.0.get_clone()) }
+                    }
+                }
+            }
             other => view! {
                 div(class="panel") {
                     p(class="panel-hint") { (other.title()) }

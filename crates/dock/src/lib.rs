@@ -185,6 +185,15 @@ impl<P: Panel> DockLayout<P> {
         close_panel(self.tree, panel);
     }
 
+    /// Closes `panel` if it's open, otherwise reopens it as [`show`](Self::show) does.
+    pub fn toggle(&self, panel: P) {
+        if self.tree.with_untracked(|root| root.as_ref().is_some_and(|node| contains_panel(node, panel))) {
+            self.close(panel);
+        } else {
+            self.show(panel);
+        }
+    }
+
     /// Whether `panel` is open (in any group, showing or not). Reading it inside a
     /// reactive closure tracks the layout, so the closure reruns when it changes.
     pub fn is_open(&self, panel: P) -> bool {

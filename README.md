@@ -43,8 +43,8 @@ These live in their own crates under `crates/`, so you can keep or drop each one
 |---|---|---|
 | [`panel`](crates/panel) | The `Panel` trait: a tab title and content | `crates/panel/panel.css` |
 | [`dock`](crates/dock) | `Dock`, `DockLayout` and `DockTree` (depends on `panel`) | `crates/dock/dock.css` |
-| [`menu`](crates/menu) | `MenuBar`, `Menu` and `MenuItem`. Items can be greyed out by app state (`enabled_when`) and carry tooltips, with a separate one while greyed out; `MenuItem::separator()` draws a divider. An open menu closes on a click outside the menu bar; the `sticky-menus` feature keeps it open instead | `crates/menu/menu.css` |
-| [`dialog`](crates/dialog) | `Dialog`: a basic modal with an OK button (used for **Help → About**) | `crates/dialog/dialog.css` |
+| [`menu`](crates/menu) | `MenuBar`, `Menu` and `MenuItem`. Items can be greyed out by app state (`enabled_when`), show a checkmark (`checked_when`) and carry tooltips, with a separate one while greyed out; `MenuItem::separator()` draws a divider. An open menu closes on a click outside the menu bar; the `sticky-menus` feature keeps it open instead | `crates/menu/menu.css` |
+| [`dialog`](crates/dialog) | `Dialog`: a modal with your own content and buttons, an optional title bar and × close button, optional close-on-outside-click and an `on_close` callback. See the **Dialogs** menu, whose examples show their own code | `crates/dialog/dialog.css` |
 
 The app's own panels are in [src/panels.rs](src/panels.rs): add a `PanelId` variant, give it a title and content in its `Panel` impl, then place it in `default_layout`. The menus are built in [src/app.rs](src/app.rs). Panel content is rebuilt whenever the layout changes, so keep any long-lived state in context (signals) rather than inside a panel.
 

@@ -17,8 +17,12 @@
 }
 
 .dialog {
+  position: relative;
   min-width: 280px;
-  max-width: min(480px, calc(100vw - 32px));
+  max-width: min(720px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  display: flex;
+  flex-direction: column;
   background: var(--raised);
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -28,7 +32,11 @@
 }
 
 .dialog-title {
-  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 8px 8px 14px;
   background: var(--chrome);
   border-bottom: 1px solid var(--border);
   border-radius: 6px 6px 0 0;
@@ -36,31 +44,75 @@
   user-select: none;
 }
 
+/* Holds the close button when there's no title bar. */
+.dialog-corner {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}
+
+.dialog-close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  background: none;
+  border: none;
+  border-radius: 3px;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+  font-weight: normal;
+  opacity: 0.6;
+  cursor: pointer;
+}
+
+.dialog-close:hover {
+  opacity: 1;
+  background: var(--border);
+}
+
 .dialog-body {
   padding: 14px;
+  overflow: auto;
 }
 
 .dialog-body p {
   margin: 0 0 8px;
 }
 
+/* A row of buttons in the content, usually last. Give the main one `primary`. */
 .dialog-buttons {
   display: flex;
   justify-content: flex-end;
-  padding: 0 14px 14px;
+  gap: 8px;
+  margin-top: 14px;
 }
 
 .dialog-buttons button {
   min-width: 72px;
   padding: 5px 14px;
-  background: var(--accent);
-  border: 1px solid var(--accent);
+  background: var(--chrome);
+  border: 1px solid var(--border);
   border-radius: 3px;
-  color: #fff;
+  color: inherit;
   font: inherit;
   cursor: pointer;
 }
 
 .dialog-buttons button:hover {
+  background: var(--border);
+}
+
+.dialog-buttons button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.dialog-buttons button.primary:hover {
+  background: var(--accent);
   filter: brightness(1.1);
 }

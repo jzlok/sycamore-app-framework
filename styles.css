@@ -62,3 +62,19 @@ html, body {
   justify-content: center;
   text-align: center;
 }
+
+/* ---- example dialogs --------------------------------------------------- */
+
+.example-code {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  max-height: 50vh;
+  overflow: auto;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre;
+}

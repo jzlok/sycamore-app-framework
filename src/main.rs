@@ -1,4 +1,5 @@
 mod app;
+mod dialogs;
 mod panels;
 
 use app::App;

@@ -68,6 +68,13 @@
   background: none;
 }
 
+/* The checkmark column, present in a menu once any of its items can be checked. */
+.menu-bar .menu-check {
+  display: inline-block;
+  width: 1.4em;
+  margin-left: -4px;
+}
+
 /* Drawn from the muted text colour, faded: --border is too close to the
    drop-down's own background in the dark theme to show up. */
 .menu-bar .menu-separator {

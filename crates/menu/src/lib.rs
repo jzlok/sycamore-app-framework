@@ -68,6 +68,7 @@ struct Item {
     /// Items without an action are always greyed out.
     action: Option<Rc<dyn Fn()>>,
     enabled: Option<Rc<dyn Fn() -> bool>>,
+    checked: Option<Rc<dyn Fn() -> bool>>,
     tooltip: Option<Text>,
     disabled_tooltip: Option<Text>,
 }
@@ -135,6 +136,7 @@ impl MenuItem {
             label,
             action,
             enabled: None,
+            checked: None,
             tooltip: None,
             disabled_tooltip: None,
         }))
@@ -145,6 +147,16 @@ impl MenuItem {
     pub fn enabled_when(mut self, enabled: impl Fn() -> bool + 'static) -> Self {
         if let Entry::Item(item) = &mut self.0 {
             item.enabled = Some(Rc::new(enabled));
+        }
+        self
+    }
+
+    /// Gives the item a checkmark, shown whenever `checked` returns true. It's checked
+    /// while the menu is open, so it can read signals and the mark follows them.
+    /// Clicking the item runs its action as usual: that's where to flip the state.
+    pub fn checked_when(mut self, checked: impl Fn() -> bool + 'static) -> Self {
+        if let Entry::Item(item) = &mut self.0 {
+            item.checked = Some(Rc::new(checked));
         }
         self
     }
@@ -234,32 +246,16 @@ fn menu(open_menu: Signal<Option<usize>>, id: usize, menu: Menu) -> View {
                 },
             ) { (menu.label) }
             (if is_open() {
+                // If any item can be checked, every item gets a checkmark column, so
+                // the labels line up.
+                let check_column = items
+                    .iter()
+                    .any(|MenuItem(entry)| matches!(entry, Entry::Item(Item { checked: Some(_), .. })));
                 let buttons: Vec<View> = items
                     .iter()
                     .cloned()
                     .map(|MenuItem(entry)| match entry {
-                        Entry::Item(item) => {
-                            let label = item.label;
-                            let item = Rc::new(item);
-                            let (for_disabled, for_title) = (item.clone(), item.clone());
-                            // Greyed-out items use aria-disabled rather than `disabled`: browsers
-                            // don't show tooltips on disabled buttons, and here they explain why.
-                            view! {
-                                button(
-                                    aria-disabled=move || (!for_disabled.is_enabled()).to_string(),
-                                    title=move || for_title.current_tooltip(),
-                                    on:click=move |_| {
-                                        if !item.is_enabled() {
-                                            return;
-                                        }
-                                        open_menu.set(None);
-                                        if let Some(action) = &item.action {
-                                            action();
-                                        }
-                                    },
-                                ) { (label) }
-                            }
-                        }
+                        Entry::Item(item) => item_button(item, open_menu, check_column),
                         Entry::Separator => view! { div(class="menu-separator", role="separator") },
                     })
                     .collect();
@@ -270,5 +266,51 @@ fn menu(open_menu: Signal<Option<usize>>, id: usize, menu: Menu) -> View {
                 View::new()
             })
         }
+    }
+}
+
+fn item_button(item: Item, open_menu: Signal<Option<usize>>, check_column: bool) -> View {
+    let label = item.label;
+    let item = Rc::new(item);
+    let on_click = {
+        let item = item.clone();
+        move |_| {
+            if !item.is_enabled() {
+                return;
+            }
+            open_menu.set(None);
+            if let Some(action) = &item.action {
+                action();
+            }
+        }
+    };
+    let (for_disabled, for_title) = (item.clone(), item.clone());
+    let disabled = move || (!for_disabled.is_enabled()).to_string();
+    let title = move || for_title.current_tooltip();
+
+    // Greyed-out items use aria-disabled rather than `disabled`: browsers don't show
+    // tooltips on disabled buttons, and here they explain why.
+    match item.checked.clone() {
+        Some(checked) => {
+            let is_checked = checked.clone();
+            view! {
+                button(
+                    role="menuitemcheckbox",
+                    aria-checked=move || checked().to_string(),
+                    aria-disabled=disabled,
+                    title=title,
+                    on:click=on_click,
+                ) {
+                    span(class="menu-check", aria-hidden="true") { (if is_checked() { "\u{2713}" } else { "" }) }
+                    (label)
+                }
+            }
+        }
+        None => view! {
+            button(aria-disabled=disabled, title=title, on:click=on_click) {
+                (if check_column { view! { span(class="menu-check", aria-hidden="true") } } else { View::new() })
+                (label)
+            }
+        },
     }
 }
