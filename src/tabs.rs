@@ -235,7 +235,7 @@ const CONTENTS: [&str; MANY as usize] = [
     "Content 1", "Content 2", "Content 3", "Content 4", "Content 5", "Content 6", "Content 7", "Content 8", "Content 9",
 ];
 
-/// What Stubborn's tabs show while it has no children, above its Add Child button.
+/// What Stubborn's tabs show while it has no children.
 const STUBBORN_TEXT: &str = "You can't dock anything here but my own children. You might be able to manipulate my \
                              neighbors, but you can't drag me anywhere.";
 
@@ -437,8 +437,13 @@ pub const PANES: [(&str, &str); 9] = [
     ("flexible", "Flexible"),
 ];
 
-/// A family's tabs: empty, showing `texts` and an Add Child button in the middle and no
-/// tab strip, staying when empty. Their children can become panes of their own, and are
+/// A family pane's toolbar: its Add Child button. Each family's is on a different side.
+fn add_child_bar(family: Family) -> View {
+    view! { AddTab(label="Add Child", pane=family.pane(), tab=family.child()) }
+}
+
+/// A family's tabs: empty, showing `texts` in the middle and no tab strip, staying when
+/// empty. Their children can become panes of their own, and are
 /// marked moved out ([`AwayChildren`]) when they leave, and home when they join.
 fn family_tabs(family: Family, name: &'static str, texts: &'static [&'static str]) -> Tabs<TabId> {
     let AwayChildren(away) = use_context::<AwayChildren>();
@@ -447,12 +452,7 @@ fn family_tabs(family: Family, name: &'static str, texts: &'static [&'static str
         .description(texts[0])
         .empty_view(move || {
             let texts = texts.iter().map(|&text| view! { p { (text) } }).collect::<Vec<_>>();
-            view! {
-                div(class="empty-with-button") {
-                    (texts)
-                    AddTab(label="Add Child", pane=family.pane(), tab=family.child())
-                }
-            }
+            view! { div(class="empty-with-button") { (texts) } }
         })
         .tabs_become_panes(true)
         .on_tab_left(move |tab, went| {
@@ -476,10 +476,12 @@ fn family_tabs(family: Family, name: &'static str, texts: &'static [&'static str
 }
 
 /// The starting layout: Stuff | (Workspace over Info) | (Tools over Test) | (Stubborn over
-/// Stubborn Family over Deadbeat) | Flexible. Workspace holds Doc 1, Doc 2 and the Immovable Tab (Doc 3) in its
-/// tabs, Info the Log and Information tabs; Stuff, Tools and Test start with empty tabs,
-/// each showing its description or name in the middle, with tooltips describing them. The
-/// three families start with no children, each with a button to add one. Flexible's tabs start empty too, and take only its own content.
+/// Stubborn Family over Deadbeat) | Flexible. Workspace holds Doc 1, Doc 2 and the
+/// Immovable Tab (Doc 3) in its tabs, Info the Log and Information tabs; Stuff, Tools and
+/// Test start with empty tabs, each showing its description or name in the middle, with
+/// tooltips describing them. The three families start with no children, each with an Add
+/// Child button in a toolbar, each on a different side; Flexible's tabs start empty too,
+/// taking only its own content, with an Add Content button in a toolbar on the fourth.
 /// The View menu shows and hides the panes. Call it where the View menu's switches and the
 /// [`ActionLog`] are in context: the panes read them.
 pub fn default_layout() -> DockTree<TabId> {
@@ -602,11 +604,12 @@ pub fn default_layout() -> DockTree<TabId> {
         .refuse_panes(|edge, _, _| edge == Edge::Top)
         .refuse_tabs(|edge, _, _| edge == Edge::Top)
         // example:end stubborn-top
+        .toolbar(Edge::Top, || add_child_bar(Family::Stubborn))
         .movable(false);
     // Its children, at home or moved out, are the only tabs it takes. Moved out, they can go
     // anywhere that takes them, back home included, and their own panes take any tab, going
-    // by "Moved Out" once another joins. With none, it shows its text and a button to add
-    // one, and no tab strip.
+    // by "Moved Out" once another joins. With none, it shows its text, and no tab strip. Its
+    // toolbar, on top, adds them.
     let stubborn_tabs = family_tabs(Family::Stubborn, "Stubborn Tabs", &[
         STUBBORN_TEXT,
         "I will let my children flock the nest and become new windows. Once they've moved out they can go \
@@ -620,7 +623,8 @@ pub fn default_layout() -> DockTree<TabId> {
     let family = Pane::new()
         .id("family")
         .name("Stubborn Family")
-        .name_tooltip("Stubborn Family: its children can leave, but only ever come back home.");
+        .name_tooltip("Stubborn Family: its children can leave, but only ever come back home.")
+        .toolbar(Edge::Left, || add_child_bar(Family::StubbornFamily));
     let stubborn_family_tabs = family_tabs(Family::StubbornFamily, "Stubborn Family Tabs", &[
         "My children can leave and become windows of their own, but they can only come back home, and they won't \
          let anything dock with them unless it's their own sibling.",
@@ -632,7 +636,8 @@ pub fn default_layout() -> DockTree<TabId> {
     let deadbeat = Pane::new()
         .id("deadbeat")
         .name("Deadbeat")
-        .name_tooltip("Deadbeat: its children can leave, but never come back.");
+        .name_tooltip("Deadbeat: its children can leave, but never come back.")
+        .toolbar(Edge::Bottom, || add_child_bar(Family::Deadbeat));
     let deadbeat_tabs = family_tabs(Family::Deadbeat, "Deadbeat Tabs", &[
         "My children can leave, but when they do they become a kind I won't take. They can never come back.",
     ])
@@ -647,12 +652,14 @@ pub fn default_layout() -> DockTree<TabId> {
         .hide_pane_name(|tabs: &[TabId]| !tabs.is_empty())
         .close_when_empty(false);
     // Down the whole right side. It can be moved anywhere and anything can go beside it,
-    // but its tabs take only its own content, added by its Add Content button. With none,
-    // it shows that button, and no tab strip.
+    // but its tabs take only its own content, added by the Add Content button in its toolbar.
+    // With none, it shows its text, and no tab strip.
     let flexible = Pane::new()
         .id("flexible")
         .name("Flexible, but not on Content")
-        .name_tooltip("Flexible: move it anywhere, put anything beside it, but it takes only its own content.");
+        .name_tooltip("Flexible: move it anywhere, put anything beside it, but it takes only its own content.")
+        // A toolbar down its right side, with its Add Content button.
+        .toolbar(Edge::Right, || view! { AddTab(label="Add Content", pane="flexible", tab=TabId::Content) });
     let flexible_tabs = Tabs::new([])
         .name("Flexible Content")
         .description("Only my own content goes here.")
@@ -660,7 +667,6 @@ pub fn default_layout() -> DockTree<TabId> {
             view! {
                 div(class="empty-with-button") {
                     p { "Only my own content goes here." }
-                    AddTab(label="Add Content", pane="flexible", tab=TabId::Content)
                 }
             }
         })

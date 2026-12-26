@@ -172,11 +172,118 @@
   min-height: 0;
 }
 
+/* Between a pane's top and bottom toolbars: its left and right toolbars either side of
+   its tabs and what they show (`.leaf-main`). */
+.leaf-middle {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.leaf-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .leaf-content {
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
   overflow: hidden;
+}
+
+/* A pane's toolbars (`Pane::toolbar`): part of its frame, so they don't scroll with
+   what it shows. Along the top and bottom they're rows; down the left and right,
+   columns, their text running down. */
+.toolbar {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 3px 4px;
+  background: var(--chrome);
+  font-size: 11px;
+  line-height: normal;
+  user-select: none;
+}
+
+.toolbar.top {
+  border-bottom: 1px solid var(--border);
+}
+
+.toolbar.bottom {
+  border-top: 1px solid var(--border);
+}
+
+.toolbar.left,
+.toolbar.right {
+  flex-direction: column;
+  padding: 4px 3px;
+}
+
+.toolbar.left {
+  border-right: 1px solid var(--border);
+}
+
+.toolbar.right {
+  border-left: 1px solid var(--border);
+}
+
+/* Pushes what follows to the toolbar's far end. */
+.toolbar-gap {
+  flex: 1;
+}
+
+/* A line between groups of a toolbar's controls. */
+.toolbar-divider {
+  width: 1px;
+  margin: 2px 3px;
+  background: var(--border);
+}
+
+.toolbar.left .toolbar-divider,
+.toolbar.right .toolbar-divider {
+  width: auto;
+  height: 1px;
+  margin: 3px 2px;
+}
+
+.toolbar button {
+  min-width: 22px;
+  height: 20px;
+  padding: 0 6px;
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  color: inherit;
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.toolbar.left button,
+.toolbar.right button {
+  min-width: 0;
+  min-height: 22px;
+  width: 20px;
+  height: auto;
+  padding: 6px 0;
+  writing-mode: vertical-rl;
+}
+
+.toolbar button:hover:not(:disabled) {
+  background: var(--border);
+}
+
+.toolbar button.selected {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.toolbar button:disabled {
+  color: var(--disabled);
+  cursor: default;
 }
 
 .drop-overlay {

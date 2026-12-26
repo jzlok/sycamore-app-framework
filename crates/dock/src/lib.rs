@@ -528,6 +528,7 @@ pub struct Pane {
     movable: Option<Rc<dyn Fn() -> bool>>,
     allow_tabs: Option<Rc<dyn Fn() -> bool>>,
     file_drop: Option<FileDrop>,
+    toolbars: Vec<(Edge, Rc<dyn Fn() -> View>)>,
     component: Option<Component>,
 }
 
@@ -547,6 +548,7 @@ impl Default for Pane {
             movable: None,
             allow_tabs: None,
             file_drop: None,
+            toolbars: Vec::new(),
             component: None,
         }
     }
@@ -693,6 +695,42 @@ impl Pane {
     pub fn file_drop(mut self, drop: FileDrop) -> Self {
         self.file_drop = Some(drop);
         self
+    }
+
+    /// A toolbar along the pane's `edge` side, showing `view`: buttons and the like, in a
+    /// strip that's part of the pane's frame, so it doesn't scroll with what the pane
+    /// shows. One on top goes below the name bar, if there is one, and above the tab strip,
+    /// if there is one; one on the left or right runs down beside the tabs and what they
+    /// show, between those on top and bottom. One per side: another for the same side
+    /// replaces it. Within it, `toolbar-gap` pushes what follows to the far end and
+    /// `toolbar-divider` draws a line between groups (`dock.css`); on the left and right
+    /// its items stack, their text running down.
+    ///
+    /// ```ignore
+    /// Pane::new().toolbar(Edge::Top, || view! {
+    ///     button(on:click=|_| run()) { "Run" }
+    ///     span(class="toolbar-divider")
+    ///     button(on:click=|_| stop()) { "Stop" }
+    ///     span(class="toolbar-gap")
+    ///     button(on:click=|_| help()) { "Help" }
+    /// })
+    /// ```
+    pub fn toolbar(mut self, edge: Edge, view: impl Fn() -> View + 'static) -> Self {
+        self.toolbars.retain(|&(side, _)| side != edge);
+        self.toolbars.push((edge, Rc::new(view)));
+        self
+    }
+
+    /// The pane's toolbar along `edge`, if it has one, drawn.
+    fn toolbar_at(&self, edge: Edge) -> View {
+        match self.toolbars.iter().find(|&&(side, _)| side == edge) {
+            Some((_, view)) => {
+                let class = format!("toolbar {}", Zone::from_edge(edge).as_str());
+                let view = view();
+                view! { div(class=class) { (view) } }
+            }
+            None => View::new(),
+        }
     }
 
     /// Whether the pane, holding nothing, can be given tabs.
@@ -1524,6 +1562,8 @@ fn render_leaf<T: Tab>(id: u32, pane: Pane, tabs: Option<Tabs<T>>, ctx: DockCtx<
         Some(tabs) if !tabs.class.is_empty() => format!("leaf {}", tabs.class),
         _ => "leaf".to_string(),
     };
+    let [top_bar, left_bar, right_bar, bottom_bar] =
+        [Edge::Top, Edge::Left, Edge::Right, Edge::Bottom].map(|edge| pane.toolbar_at(edge));
 
     view! {
         div(class=class, on:dragenter=files_over.clone(), on:dragover=files_over, on:drop=files_dropped) {
@@ -1537,89 +1577,99 @@ fn render_leaf<T: Tab>(id: u32, pane: Pane, tabs: Option<Tabs<T>>, ctx: DockCtx<
                 },
                 (None, _) => View::new(),
             })
-            // No tab strip without tabs, and `Tabs` can hide it while there's a single
-            // tab (`Tabs::hide_lone_tab`).
-            (match strip_tabs.clone() {
-                Some(tabs) if !(tabs.tabs.is_empty() || (tabs.tabs.len() == 1 && tabs.hides_lone_tab())) => view! {
-                    // Dropping anywhere on the tab strip (including on top of another tab)
-                    // always merges as a tab there -- splitting from it would be surprising.
-                    div(class="tab-strip", data-drop-leaf=id.to_string(), data-drop-zone="center") {
-                        (tabs.tabs.iter().copied().map(|tab| {
-                            view! { TabButton(tab=tab, leaf=id, active=Some(tab) == active, ctx=ctx_tabs) }
-                        }).collect::<Vec<_>>())
+            // Its toolbars (`Pane::toolbar`): on top below the name bar, above the tabs; on
+            // the left and right beside the tabs and what they show; then at the bottom.
+            (top_bar)
+            div(class="leaf-middle") {
+                (left_bar)
+                div(class="leaf-main") {
+                    // No tab strip without tabs, and `Tabs` can hide it while there's a single
+                    // tab (`Tabs::hide_lone_tab`).
+                    (match strip_tabs.clone() {
+                        Some(tabs) if !(tabs.tabs.is_empty() || (tabs.tabs.len() == 1 && tabs.hides_lone_tab())) => view! {
+                            // Dropping anywhere on the tab strip (including on top of another tab)
+                            // always merges as a tab there -- splitting from it would be surprising.
+                            div(class="tab-strip", data-drop-leaf=id.to_string(), data-drop-zone="center") {
+                                (tabs.tabs.iter().copied().map(|tab| {
+                                    view! { TabButton(tab=tab, leaf=id, active=Some(tab) == active, ctx=ctx_tabs) }
+                                }).collect::<Vec<_>>())
+                            }
+                        },
+                        _ => View::new(),
+                    })
+                    div(class="leaf-content", title=pane.tooltip.unwrap_or("")) {
+                        // Files from outside the window over it, if it handles them: shaded, with
+                        // its hint if it takes them, or its refusal if not.
+                        (match (file_over.get(), &shown_drop) {
+                            (Some((leaf, takes)), Some(drop)) if leaf == id => {
+                                let (class, text) = match takes {
+                                    true => ("file-drop", drop.hint_text()),
+                                    false => ("file-drop refused", drop.refusal_text()),
+                                };
+                                view! { div(class=class) { (text.unwrap_or("")) } }
+                            }
+                            _ => View::new(),
+                        })
+                        (match (active, &content_tabs, &content_pane.component) {
+                            (Some(tab), _, _) => tab.content(),
+                            // Tabs with none in them show their description or name, if they're set to.
+                            // Each with the empty pane's tooltip, if it has one.
+                            (None, Some(tabs), _) if tabs.show_name_when_empty => {
+                                let tip = content_pane.shown_empty_tooltip(Some(tabs));
+                                let shown = match &tabs.empty_view {
+                                    Some(view) => view(),
+                                    None => tabs.description.unwrap_or(tabs.name).into(),
+                                };
+                                view! { div(class="pane-empty", title=tip) { (shown) } }
+                            }
+                            (None, Some(tabs), _) => {
+                                let tip = content_pane.shown_empty_tooltip(Some(tabs));
+                                view! { div(class="pane-empty", title=tip) }
+                            }
+                            (None, None, Some(component)) => (component.view)(),
+                            // An empty pane.
+                            (None, None, None) => {
+                                let text = content_pane.name.unwrap_or("Untitled");
+                                let tip = content_pane.shown_empty_tooltip::<T>(None);
+                                view! { div(class="pane-empty", title=tip) { (text) } }
+                            }
+                        })
+                        (match ctx_zones.dragging.get() {
+                            Some(Dragged::Tab(tab)) => {
+                                let center = can_dock(tab, &docking_pane, docking_tabs.as_ref());
+                                let refused: Vec<Edge> = EDGE_ZONES
+                                    .into_iter()
+                                    .filter(|&zone| {
+                                        !tab_may_go(&ctx_zones, tab, id, zone) || !tab_drop_allowed(&ctx_zones, id, zone)
+                                    })
+                                    .filter_map(Zone::edge)
+                                    .collect();
+                                // Tabs that won't take it may say so (`Tabs::refusal`).
+                                let refusal = if center { None } else { docking_tabs.as_ref().and_then(|tabs| tabs.refusal) };
+                                drop_zones(id, center, &refused, refusal, ctx_zones.clone())
+                            }
+                            // A pane goes beside another, never into it, nor beside itself.
+                            // Into it too, as its lone tab, if that can dock and these tabs take it.
+                            Some(Dragged::Pane { leaf, tab, .. }) if leaf != id => {
+                                let refused: Vec<Edge> = EDGE_ZONES
+                                    .into_iter()
+                                    .filter(|&zone| !pane_drop_allowed(&ctx_zones, leaf, id, zone))
+                                    .filter_map(Zone::edge)
+                                    .collect();
+                                let center = tab.is_some_and(|tab| lone_tab_may_join(&ctx_zones, tab, leaf, id));
+                                let refusal = match tab {
+                                    Some(_) if !center => docking_tabs.as_ref().and_then(|tabs| tabs.refusal),
+                                    _ => None,
+                                };
+                                drop_zones(id, center, &refused, refusal, ctx_zones.clone())
+                            }
+                            _ => View::new(),
+                        })
                     }
-                },
-                _ => View::new(),
-            })
-            div(class="leaf-content", title=pane.tooltip.unwrap_or("")) {
-                // Files from outside the window over it, if it handles them: shaded, with
-                // its hint if it takes them, or its refusal if not.
-                (match (file_over.get(), &shown_drop) {
-                    (Some((leaf, takes)), Some(drop)) if leaf == id => {
-                        let (class, text) = match takes {
-                            true => ("file-drop", drop.hint_text()),
-                            false => ("file-drop refused", drop.refusal_text()),
-                        };
-                        view! { div(class=class) { (text.unwrap_or("")) } }
-                    }
-                    _ => View::new(),
-                })
-                (match (active, &content_tabs, &content_pane.component) {
-                    (Some(tab), _, _) => tab.content(),
-                    // Tabs with none in them show their description or name, if they're set to.
-                    // Each with the empty pane's tooltip, if it has one.
-                    (None, Some(tabs), _) if tabs.show_name_when_empty => {
-                        let tip = content_pane.shown_empty_tooltip(Some(tabs));
-                        let shown = match &tabs.empty_view {
-                            Some(view) => view(),
-                            None => tabs.description.unwrap_or(tabs.name).into(),
-                        };
-                        view! { div(class="pane-empty", title=tip) { (shown) } }
-                    }
-                    (None, Some(tabs), _) => {
-                        let tip = content_pane.shown_empty_tooltip(Some(tabs));
-                        view! { div(class="pane-empty", title=tip) }
-                    }
-                    (None, None, Some(component)) => (component.view)(),
-                    // An empty pane.
-                    (None, None, None) => {
-                        let text = content_pane.name.unwrap_or("Untitled");
-                        let tip = content_pane.shown_empty_tooltip::<T>(None);
-                        view! { div(class="pane-empty", title=tip) { (text) } }
-                    }
-                })
-                (match ctx_zones.dragging.get() {
-                    Some(Dragged::Tab(tab)) => {
-                        let center = can_dock(tab, &docking_pane, docking_tabs.as_ref());
-                        let refused: Vec<Edge> = EDGE_ZONES
-                            .into_iter()
-                            .filter(|&zone| {
-                                !tab_may_go(&ctx_zones, tab, id, zone) || !tab_drop_allowed(&ctx_zones, id, zone)
-                            })
-                            .filter_map(Zone::edge)
-                            .collect();
-                        // Tabs that won't take it may say so (`Tabs::refusal`).
-                        let refusal = if center { None } else { docking_tabs.as_ref().and_then(|tabs| tabs.refusal) };
-                        drop_zones(id, center, &refused, refusal, ctx_zones.clone())
-                    }
-                    // A pane goes beside another, never into it, nor beside itself.
-                    // Into it too, as its lone tab, if that can dock and these tabs take it.
-                    Some(Dragged::Pane { leaf, tab, .. }) if leaf != id => {
-                        let refused: Vec<Edge> = EDGE_ZONES
-                            .into_iter()
-                            .filter(|&zone| !pane_drop_allowed(&ctx_zones, leaf, id, zone))
-                            .filter_map(Zone::edge)
-                            .collect();
-                        let center = tab.is_some_and(|tab| lone_tab_may_join(&ctx_zones, tab, leaf, id));
-                        let refusal = match tab {
-                            Some(_) if !center => docking_tabs.as_ref().and_then(|tabs| tabs.refusal),
-                            _ => None,
-                        };
-                        drop_zones(id, center, &refused, refusal, ctx_zones.clone())
-                    }
-                    _ => View::new(),
-                })
+                }
+                (right_bar)
             }
+            (bottom_bar)
         }
     }
 }
@@ -2520,6 +2570,17 @@ mod tests {
             let DockNode::Split { dir: SplitDir::Column, children } = &tree else { panic!("not along the window") };
             assert!(matches!(&children[1].1, DockNode::Leaf { tabs: Some(tabs), .. } if tabs.tabs == [Test::D]));
         });
+    }
+
+    #[test]
+    fn one_toolbar_a_side() {
+        let pane = Pane::new()
+            .toolbar(Edge::Top, View::new)
+            .toolbar(Edge::Left, View::new)
+            .toolbar(Edge::Top, View::new);
+        // Another for the same side replaces the first
+        let sides: Vec<Edge> = pane.toolbars.iter().map(|&(side, _)| side).collect();
+        assert_eq!(sides, [Edge::Left, Edge::Top]);
     }
 
     #[test]
