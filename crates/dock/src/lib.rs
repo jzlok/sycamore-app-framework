@@ -331,7 +331,12 @@ fn compute_new_weights(dir: SplitDir, state: ResizeState, client_x: f64, client_
         SplitDir::Row => client_x,
         SplitDir::Column => client_y,
     };
-    let delta = (current - state.start_client).clamp(MIN_PANE_SIZE - state.size_a, state.size_b - MIN_PANE_SIZE);
+    // Neither pane shrinks below MIN_PANE_SIZE, or at all if it's smaller already, as two
+    // panes together narrower than twice that are. Bounds the wrong way round would panic,
+    // and a panic stops the whole app.
+    let low = (MIN_PANE_SIZE - state.size_a).min(0.0);
+    let high = (state.size_b - MIN_PANE_SIZE).max(0.0);
+    let delta = (current - state.start_client).clamp(low, high);
     let new_size_a = state.size_a + delta;
     let new_size_b = state.size_b - delta;
     let scale = (state.size_a + state.size_b) / (state.weight_a + state.weight_b);
@@ -641,5 +646,41 @@ fn insert_panel<P: Panel>(node: &DockNode<P>, target_id: u32, zone: Zone, panel:
                 .map(|(w, c)| (*w, insert_panel(c, target_id, zone, panel, next_id)))
                 .collect(),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn resize(size_a: f64, size_b: f64) -> ResizeState {
+        ResizeState { start_client: 100.0, size_a, size_b, weight_a: 1.0, weight_b: 1.0 }
+    }
+
+    #[test]
+    fn resizing_keeps_panes_to_their_least() {
+        // Dragged far either way, each pane stops at MIN_PANE_SIZE
+        let (a, b) = compute_new_weights(SplitDir::Row, resize(200.0, 200.0), -1000.0, 0.0);
+        assert_eq!((a * 200.0, b * 200.0), (MIN_PANE_SIZE, 400.0 - MIN_PANE_SIZE));
+        let (a, b) = compute_new_weights(SplitDir::Column, resize(200.0, 200.0), 0.0, 1000.0);
+        assert_eq!((a * 200.0, b * 200.0), (400.0 - MIN_PANE_SIZE, MIN_PANE_SIZE));
+    }
+
+    #[test]
+    fn resizing_panes_already_too_small() {
+        // Bounds that used to cross and panic: the first pane can't shrink, the second only
+        // to its least
+        let (a, b) = compute_new_weights(SplitDir::Row, resize(69.3, 88.4), 1000.0, 0.0);
+        assert!((a * 78.85 - 77.7).abs() < 1e-9 && (b * 78.85 - MIN_PANE_SIZE).abs() < 1e-9, "{a} {b}");
+        let unmoved = compute_new_weights(SplitDir::Row, resize(69.3, 88.4), 100.0, 0.0);
+        assert_eq!(compute_new_weights(SplitDir::Row, resize(69.3, 88.4), -1000.0, 0.0), unmoved);
+        // Both smaller than their least: neither shrinks, either way
+        let unmoved = compute_new_weights(SplitDir::Row, resize(60.0, 70.0), 100.0, 0.0);
+        for to in [-1000.0, 90.0, 110.0, 1000.0] {
+            assert_eq!(compute_new_weights(SplitDir::Row, resize(60.0, 70.0), to, 0.0), unmoved, "{to}");
+        }
+        // One pane too small can grow, as far as the other can shrink
+        let (a, b) = compute_new_weights(SplitDir::Row, resize(50.0, 150.0), 1000.0, 0.0);
+        assert_eq!((a * 100.0, b * 100.0), (120.0, MIN_PANE_SIZE));
     }
 }
