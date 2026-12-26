@@ -43,7 +43,17 @@ impl Menu {
     }
 }
 
-/// One entry in a drop-down menu: a labelled item, or a divider line between items.
+/// One entry in a drop-down menu: an item, a divider line between items, or free-form
+/// content.
+///
+/// An item shows text, or any view you build for it (an icon and a label, two lines,
+/// a colour swatch…), passed as a closure since the drop-down is rebuilt each time
+/// it opens:
+///
+/// ```ignore
+/// MenuItem::new("Save", save)
+/// MenuItem::new(move || view! { span(class="icon") { "💾" } "Save" }, save)
+/// ```
 ///
 /// Items can carry a tooltip, and a different one for while they're greyed out:
 ///
@@ -60,11 +70,12 @@ pub struct MenuItem(Entry);
 enum Entry {
     Item(Item),
     Separator,
+    Custom(Content),
 }
 
 #[derive(Clone)]
 struct Item {
-    label: &'static str,
+    content: Content,
     /// Items without an action are always greyed out.
     action: Option<Rc<dyn Fn()>>,
     enabled: Option<Rc<dyn Fn() -> bool>>,
@@ -86,6 +97,36 @@ impl Item {
             self.disabled_tooltip.as_ref().or(self.tooltip.as_ref())
         };
         text.map(|text| text()).unwrap_or_default()
+    }
+}
+
+/// What a menu entry shows, built each time the menu opens.
+type Content = Rc<dyn Fn() -> View>;
+
+/// What a menu item shows: a `&'static str` or `String`, or a closure that builds any
+/// view (it can read signals, and the item follows them).
+pub trait IntoContent {
+    fn into_content(self) -> Content;
+}
+
+impl IntoContent for &'static str {
+    fn into_content(self) -> Content {
+        Rc::new(move || view! { (self) })
+    }
+}
+
+impl IntoContent for String {
+    fn into_content(self) -> Content {
+        Rc::new(move || {
+            let text = self.clone();
+            view! { (text) }
+        })
+    }
+}
+
+impl<F: Fn() -> View + 'static> IntoContent for F {
+    fn into_content(self) -> Content {
+        Rc::new(self)
     }
 }
 
@@ -117,13 +158,13 @@ impl<F: Fn() -> String + 'static> IntoText for F {
 }
 
 impl MenuItem {
-    pub fn new(label: &'static str, action: impl Fn() + 'static) -> Self {
-        Self::item(label, Some(Rc::new(action)))
+    pub fn new(content: impl IntoContent, action: impl Fn() + 'static) -> Self {
+        Self::item(content.into_content(), Some(Rc::new(action)))
     }
 
     /// An item that's always greyed out.
-    pub fn disabled(label: &'static str) -> Self {
-        Self::item(label, None)
+    pub fn disabled(content: impl IntoContent) -> Self {
+        Self::item(content.into_content(), None)
     }
 
     /// A horizontal line, to divide a menu's items into groups.
@@ -131,9 +172,16 @@ impl MenuItem {
         Self(Entry::Separator)
     }
 
-    fn item(label: &'static str, action: Option<Rc<dyn Fn()>>) -> Self {
+    /// Free-form content that isn't an item: a heading, a note, or controls of its own
+    /// (an input, a slider…). It isn't clickable as a whole, and clicking inside it
+    /// leaves the menu open. Item settings such as tooltips don't apply to it.
+    pub fn custom(content: impl Fn() -> View + 'static) -> Self {
+        Self(Entry::Custom(Rc::new(content)))
+    }
+
+    fn item(content: Content, action: Option<Rc<dyn Fn()>>) -> Self {
         Self(Entry::Item(Item {
-            label,
+            content,
             action,
             enabled: None,
             checked: None,
@@ -257,6 +305,7 @@ fn menu(open_menu: Signal<Option<usize>>, id: usize, menu: Menu) -> View {
                     .map(|MenuItem(entry)| match entry {
                         Entry::Item(item) => item_button(item, open_menu, check_column),
                         Entry::Separator => view! { div(class="menu-separator", role="separator") },
+                        Entry::Custom(content) => view! { div(class="menu-custom") { (content()) } },
                     })
                     .collect();
                 view! {
@@ -270,7 +319,7 @@ fn menu(open_menu: Signal<Option<usize>>, id: usize, menu: Menu) -> View {
 }
 
 fn item_button(item: Item, open_menu: Signal<Option<usize>>, check_column: bool) -> View {
-    let label = item.label;
+    let content = item.content.clone();
     let item = Rc::new(item);
     let on_click = {
         let item = item.clone();
@@ -302,14 +351,14 @@ fn item_button(item: Item, open_menu: Signal<Option<usize>>, check_column: bool)
                     on:click=on_click,
                 ) {
                     span(class="menu-check", aria-hidden="true") { (if is_checked() { "\u{2713}" } else { "" }) }
-                    (label)
+                    (content())
                 }
             }
         }
         None => view! {
             button(aria-disabled=disabled, title=title, on:click=on_click) {
                 (if check_column { view! { span(class="menu-check", aria-hidden="true") } } else { View::new() })
-                (label)
+                (content())
             }
         },
     }

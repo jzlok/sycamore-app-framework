@@ -4,10 +4,21 @@
 //! give it a title and content in the [`Panel`] impl, and place it in
 //! [`default_layout`].
 
+use std::rc::Rc;
+
 use dock::{DockTree, Panel};
 use sycamore::prelude::*;
+use widgets::{Orientation, Slider};
 
-use crate::dialogs::DialogLog;
+use crate::log::ActionLog;
+use crate::source::example;
+
+const SOURCE: &str = include_str!("panels.rs");
+
+/// Panel 1's slider value. It's kept in context, not in the panel, because the dock
+/// rebuilds a panel's content whenever the layout changes.
+#[derive(Clone, Copy)]
+pub struct Panel1Level(pub Signal<f64>);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PanelId {
@@ -34,6 +45,26 @@ impl Panel for PanelId {
 
     fn content(self) -> View {
         match self {
+            PanelId::Panel1 => {
+                let Panel1Level(level) = use_context::<Panel1Level>();
+                let log = use_context::<ActionLog>();
+                let tooltip = format!("Log the slider's value like this:\n\n{}", example(SOURCE, "panel1-slider"));
+                // example:start panel1-slider
+                view! {
+                    div(class="panel slider-panel") {
+                        div(class="slider-box", title=tooltip) {
+                            Slider(
+                                value=level,
+                                orientation=Orientation::Vertical,
+                                label="Level",
+                                on_change=Rc::new(move |v| log.record(&format!("Panel 1 slider: {v}"))),
+                            )
+                            span(class="slider-value") { (level.get()) }
+                        }
+                    }
+                }
+                // example:end panel1-slider
+            }
             PanelId::Panel2 => view! {
                 div(class="panel hello-panel") {
                     h1 { "Hello, world!" }
@@ -41,11 +72,11 @@ impl Panel for PanelId {
                 }
             },
             PanelId::Panel3 => {
-                let log = use_context::<DialogLog>();
+                let log = use_context::<ActionLog>();
                 view! {
                     div(class="panel") {
                         p(class="panel-hint") { (PanelId::Panel3.title()) }
-                        p { "Last dialog action: " (log.0.get_clone()) }
+                        p { "Last action: " (log.last.get_clone()) }
                     }
                 }
             }

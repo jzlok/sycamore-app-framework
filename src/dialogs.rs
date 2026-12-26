@@ -8,42 +8,13 @@ use std::rc::Rc;
 use dialog::Dialog;
 use sycamore::prelude::*;
 
-/// What the last example dialog did, shown in the Log panel.
-#[derive(Clone, Copy)]
-pub struct DialogLog(pub Signal<String>);
+use crate::log::ActionLog;
+use crate::source::{code_block, example};
 
 const SOURCE: &str = include_str!("dialogs.rs");
 
-/// The lines of this file between `// example:start <name>` and `// example:end <name>`,
-/// with their shared indentation removed.
-fn example(name: &str) -> String {
-    let start = format!("// example:start {name}\n");
-    let end = format!("// example:end {name}");
-    let Some(from) = SOURCE.find(&start).map(|i| i + start.len()) else {
-        return String::new();
-    };
-    let to = SOURCE[from..].find(&end).map_or(SOURCE.len(), |i| from + i);
-    let lines: Vec<&str> = SOURCE[from..to].lines().filter(|l| !l.trim_start().starts_with("// example:")).collect();
-    let indent = lines
-        .iter()
-        .filter(|l| !l.trim().is_empty())
-        .map(|l| l.len() - l.trim_start().len())
-        .min()
-        .unwrap_or(0);
-    lines
-        .iter()
-        .map(|l| l.get(indent..).unwrap_or("").trim_end())
-        .collect::<Vec<_>>()
-        .join("\n")
-        .trim_end()
-        .to_string()
-}
-
 fn source(name: &str) -> View {
-    let code = example(name);
-    view! {
-        pre(class="example-code") { code { (code) } }
-    }
+    code_block(example(SOURCE, name))
 }
 
 #[component(inline_props)]
@@ -60,11 +31,11 @@ pub fn PopupDialog(open: Signal<bool>) -> View {
 
 #[component(inline_props)]
 pub fn ConfirmDialog(open: Signal<bool>) -> View {
-    let log = use_context::<DialogLog>();
+    let log = use_context::<ActionLog>();
     // example:start confirm
     /// Called when the dialog closes itself, by the × in its title bar.
-    fn closed(log: DialogLog) {
-        log.0.set("Confirm: closed with the \u{d7} button".to_string());
+    fn closed(log: ActionLog) {
+        log.record("Confirm: closed with the \u{d7} button");
     }
 
     view! {
@@ -79,11 +50,11 @@ pub fn ConfirmDialog(open: Signal<bool>) -> View {
             div(class="dialog-buttons") {
                 button(on:click=move |_| {
                     open.set(false);
-                    log.0.set("Confirm: Cancel".to_string());
+                    log.record("Confirm: Cancel");
                 }) { "Cancel" }
                 button(class="primary", on:click=move |_| {
                     open.set(false);
-                    log.0.set("Confirm: OK".to_string());
+                    log.record("Confirm: OK");
                 }) { "OK" }
             }
         }

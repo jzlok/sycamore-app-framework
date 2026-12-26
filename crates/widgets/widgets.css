@@ -1,0 +1,92 @@
+/* Widget styles. Colours come from the custom properties (--bg, --fg, --chrome,
+   --raised, --border, --muted, --disabled, --accent, --accent-soft, --shadow)
+   defined in the app's styles.css. */
+
+/* ---- slider ------------------------------------------------------------- */
+
+.slider {
+  position: relative;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  outline: none;
+}
+
+/* Fills the width it's given, beside other items in a flex row too. */
+.slider-horizontal {
+  flex: 1 1 auto;
+  min-width: 120px;
+  height: 20px;
+}
+
+.slider-vertical {
+  flex: none;
+  width: 20px;
+  height: 100%;
+  min-height: 120px;
+}
+
+.slider-track {
+  position: absolute;
+  background: var(--border);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.slider-horizontal .slider-track {
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 4px;
+  transform: translateY(-50%);
+}
+
+.slider-vertical .slider-track {
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 4px;
+  transform: translateX(-50%);
+}
+
+.slider-fill {
+  position: absolute;
+  background: var(--accent);
+}
+
+.slider-horizontal .slider-fill {
+  left: 0;
+  top: 0;
+  bottom: 0;
+}
+
+.slider-vertical .slider-fill {
+  left: 0;
+  right: 0;
+  bottom: 0;
+}
+
+.slider-thumb {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  background: var(--raised);
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  box-sizing: border-box;
+  box-shadow: 0 1px 3px var(--shadow);
+}
+
+.slider-horizontal .slider-thumb {
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.slider-vertical .slider-thumb {
+  left: 50%;
+  transform: translate(-50%, 50%);
+}
+
+.slider:focus-visible .slider-thumb {
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}

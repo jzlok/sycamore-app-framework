@@ -1,0 +1,22 @@
+[package]
+name = "widgets"
+description = "Small input widgets (Sycamore): a horizontal or vertical slider."
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+sycamore = "0.9"
+wasm-bindgen = "0.2"
+
+[dependencies.web-sys]
+version = "0.3"
+features = [
+    "DomRect",
+    "Element",
+    "Event",
+    "EventTarget",
+    "KeyboardEvent",
+    "MouseEvent",
+    "PointerEvent",
+    "UiEvent",
+]

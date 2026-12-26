@@ -44,7 +44,8 @@
 }
 
 .menu-bar .menu-dropdown button {
-  display: block;
+  display: flex;
+  align-items: center;
   width: 100%;
   text-align: left;
   padding: 6px 14px;
@@ -66,6 +67,11 @@
 
 .menu-bar .menu-dropdown button[aria-disabled="true"]:hover {
   background: none;
+}
+
+/* Free-form content from MenuItem::custom. */
+.menu-bar .menu-custom {
+  padding: 6px 14px;
 }
 
 /* The checkmark column, present in a menu once any of its items can be checked. */
