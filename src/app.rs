@@ -11,13 +11,14 @@
 use std::rc::Rc;
 
 use dock::{Dock, DockLayout};
+use filedrop::{window_file_drop, FileDrop};
 use menu::{Menu, MenuBar, MenuItem};
 use sycamore::prelude::*;
 use widgets::Slider;
 
-use crate::dialogs::{AboutDialog, ConfirmDialog, PopupDialog};
+use crate::dialogs::{AboutDialog, ConfirmDialog, PopupDialog, WindowDropDialog};
 use crate::log::ActionLog;
-use crate::tabs::{default_layout, AwayChildren, RightPaneLoneTab, Tab1Level, WorkspaceDocking, PANES};
+use crate::tabs::{default_layout, AwayChildren, LayoutSlot, RightPaneLoneTab, Tab1Level, WorkspaceDocking, PANES};
 use crate::source::example;
 
 const SOURCE: &str = include_str!("app.rs");
@@ -50,6 +51,7 @@ pub fn App() -> View {
     let about_open = create_signal(false);
     let popup_open = create_signal(false);
     let confirm_open = create_signal(false);
+    let window_drop_open = create_signal(false);
     let log = ActionLog::new();
     provide_context(log);
     provide_context(Tab1Level(create_signal(50.0)));
@@ -58,8 +60,18 @@ pub fn App() -> View {
     let right_lone_tab = create_signal(true);
     provide_context(RightPaneLoneTab(right_lone_tab));
     provide_context(AwayChildren::new());
+    let layout_slot = create_signal(None);
+    provide_context(LayoutSlot(layout_slot));
     // After the switches above: the layout's panes read them.
     let layout = DockLayout::new(default_layout());
+    layout_slot.set(Some(layout));
+    // Files dropped on the window: its callback, given them once dropped, pretends it
+    // can't take them, saying so. Panes with their own (the Workspace's) take files
+    // dropped on them instead.
+    window_file_drop(FileDrop::new(move |files| {
+        log.record(&format!("Window: {} file(s) dropped, and turned away", files.len()));
+        window_drop_open.set(true);
+    }));
     // For tabs that change the layout, such as Stubborn's Add Child button.
     provide_context(layout);
     let view_slider = create_signal(50.0);
@@ -153,6 +165,7 @@ pub fn App() -> View {
             AboutDialog(open=about_open)
             PopupDialog(open=popup_open)
             ConfirmDialog(open=confirm_open)
+            WindowDropDialog(open=window_drop_open)
         }
     }
 }

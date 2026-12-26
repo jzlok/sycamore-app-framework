@@ -220,3 +220,10 @@ html, body {
   align-self: center;
   font-variant-numeric: tabular-nums;
 }
+
+/* A text file dropped on the Workspace, in a Doc pane of its own. */
+.text-file pre {
+  margin: 0;
+  white-space: pre-wrap;
+  font-size: 12px;
+}

@@ -1,4 +1,5 @@
-//! The app's dialogs: the two examples on the Dialogs menu, and Help → About.
+//! The app's dialogs: the two examples on the Dialogs menu, Help → About, and the one
+//! for files dropped on the window.
 //!
 //! Each example shows its own source, read from this file between its `example:`
 //! marker comments, so what it displays is the code that built it.
@@ -60,6 +61,23 @@ pub fn ConfirmDialog(open: Signal<bool>) -> View {
         }
     }
     // example:end confirm
+}
+
+/// Shown when files are dropped on the window, outside the Workspace.
+#[component(inline_props)]
+pub fn WindowDropDialog(open: Signal<bool>) -> View {
+    view! {
+        Dialog(open=open, title="Dropped on the Window") {
+            p {
+                "This just proves we accept drag and drop onto the window. But in this case, we're going to \
+                 pretend we don't."
+            }
+            p { "Error: try dropping a text file into the Workspace pane." }
+            div(class="dialog-buttons") {
+                button(class="primary", on:click=move |_| open.set(false)) { "OK" }
+            }
+        }
+    }
 }
 
 #[component(inline_props)]

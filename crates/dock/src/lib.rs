@@ -28,6 +28,7 @@
 use std::rc::Rc;
 
 use cursor::{clear_cursor, set_cursor, Cursor};
+use filedrop::FileDrop;
 use sycamore::prelude::*;
 use wasm_bindgen::JsCast;
 use web_sys::PointerEvent;
@@ -114,6 +115,15 @@ enum Zone {
 }
 
 impl Zone {
+    fn from_edge(edge: Edge) -> Self {
+        match edge {
+            Edge::Left => Zone::Left,
+            Edge::Right => Zone::Right,
+            Edge::Top => Zone::Top,
+            Edge::Bottom => Zone::Bottom,
+        }
+    }
+
     /// The side of the pane this zone is on; `None` for the centre.
     fn edge(self) -> Option<Edge> {
         match self {
@@ -517,6 +527,7 @@ pub struct Pane {
     refuse_tabs: Option<Rc<dyn Fn(Edge, WindowEdges, Beside) -> bool>>,
     movable: Option<Rc<dyn Fn() -> bool>>,
     allow_tabs: Option<Rc<dyn Fn() -> bool>>,
+    file_drop: Option<FileDrop>,
     component: Option<Component>,
 }
 
@@ -535,6 +546,7 @@ impl Default for Pane {
             refuse_tabs: None,
             movable: None,
             allow_tabs: None,
+            file_drop: None,
             component: None,
         }
     }
@@ -667,6 +679,19 @@ impl Pane {
     /// tabs say what they take.
     pub fn allow_tabs(mut self, allow: impl IntoFlag) -> Self {
         self.allow_tabs = Some(allow.into_flag());
+        self
+    }
+
+    /// What the pane does with files dragged in from outside the window onto it, in place
+    /// of what the window does ([`filedrop::window_file_drop`]). While files are over it,
+    /// it's shaded, showing the [`FileDrop`]'s hint if it takes them, or its refusal (in
+    /// red) if not. Without one, files dragged over it are the window's.
+    ///
+    /// ```ignore
+    /// Pane::new().file_drop(FileDrop::new(open).accepts(|dragged| dragged.all(|mime| mime == "text/plain")))
+    /// ```
+    pub fn file_drop(mut self, drop: FileDrop) -> Self {
+        self.file_drop = Some(drop);
         self
     }
 
@@ -864,6 +889,36 @@ impl<T: Tab> DockLayout<T> {
         }
     }
 
+    /// Opens each of `tabs` in a pane of its own, together beside the pane with this
+    /// [`Pane::id`] on its `edge` side (stacked across that side, if there are several),
+    /// or along that side of the window if there's no such pane showing. Each new pane
+    /// is made with existing settings, as for a tab dragged onto an edge: it takes its
+    /// name from its tab, has no tab strip for it, and closes once empty. Tabs already
+    /// open are just shown, where they are.
+    pub fn open_panes(&self, beside: &str, edge: Edge, tabs: impl IntoIterator<Item = T>) {
+        let (open, new): (Vec<T>, Vec<T>) = tabs.into_iter().partition(|&tab| {
+            self.tree.with_untracked(|root| root.as_ref().is_some_and(|node| contains_tab(node, tab)))
+        });
+        open.into_iter().for_each(|tab| self.show(tab));
+        let next_id = self.next_id;
+        let Some(new) = panes_for_tabs(&new, edge, || {
+            let id = next_id.get_untracked();
+            next_id.set(id + 1);
+            id
+        }) else {
+            return;
+        };
+        let target = self.tree.with_untracked(|root| root.as_ref().and_then(|node| shown_leaf_with_id(node, beside)));
+        let zone = Zone::from_edge(edge);
+        self.tree.update(|root| {
+            *root = Some(match (root.take(), target) {
+                (Some(node), Some(target)) => insert_beside(&node, target, zone, new),
+                (Some(node), None) => insert_at_window(&node, zone, new),
+                (None, _) => new,
+            });
+        });
+    }
+
     /// Closes `tab`, if it's open.
     pub fn close(&self, tab: T) {
         close_tab(self.tree, tab);
@@ -949,6 +1004,9 @@ struct DockCtx<T: 'static> {
     /// The pane whose tabs refuse the dragged tab, saying so ([`Tabs::refusal`]), while
     /// it's over that pane's middle.
     refused: Signal<Option<u32>>,
+    /// The pane files from outside the window are dragged over, if it handles them
+    /// ([`Pane::file_drop`]), and whether it takes them.
+    file_over: Signal<Option<(u32, bool)>>,
     next_id: Signal<u32>,
 }
 
@@ -970,6 +1028,7 @@ pub fn Dock<T: Tab>(layout: DockLayout<T>) -> View {
         drag_pos: create_signal((0.0, 0.0)),
         hover: create_signal(None),
         refused: create_signal(None),
+        file_over: create_signal(None),
         // Ids only need to be unique within the current tree; the counter never
         // restarts, so ids handed out before a reset can't clash with the initial ones.
         next_id: layout.next_id,
@@ -978,9 +1037,18 @@ pub fn Dock<T: Tab>(layout: DockLayout<T>) -> View {
     let ctx_tree = ctx.clone();
     let ctx_window = ctx.clone();
     let ctx_ghost = ctx.clone();
+    // Files dragged anywhere a pane doesn't handle them, or out of the window, or dropped,
+    // are over no pane: panes handling them stop their events getting here.
+    let file_over = ctx.file_over;
+    let files_gone = move |_| file_over.set(None);
+    let files_left = move |e: web_sys::DragEvent| {
+        if e.related_target().is_none() {
+            file_over.set(None);
+        }
+    };
 
     view! {
-        div(class="dock") {
+        div(class="dock", on:dragover=files_gone, on:drop=files_gone, on:dragleave=files_left) {
             div(class="dock-body") {
                 (match ctx_tree.tree.get_clone() {
                     Some(root) if is_visible(&root) => render_tree(&root, Vec::new(), ctx_tree.clone()),
@@ -1020,6 +1088,31 @@ fn is_visible<T>(node: &DockNode<T>) -> bool {
     match node {
         DockNode::Leaf { pane, .. } => !pane.hidden,
         DockNode::Split { children, .. } => children.iter().any(|(_, child)| is_visible(child)),
+    }
+}
+
+/// The leaf holding the pane with this [`Pane::id`], if it's showing.
+fn shown_leaf_with_id<T>(node: &DockNode<T>, pane_id: &str) -> Option<u32> {
+    match node {
+        DockNode::Leaf { id, pane, .. } => (pane.id == Some(pane_id) && !pane.hidden).then_some(*id),
+        DockNode::Split { children, .. } => children.iter().find_map(|(_, child)| shown_leaf_with_id(child, pane_id)),
+    }
+}
+
+/// A pane of its own for each of `tabs` ([`pane_for_tab`]), with ids from `new_id`: the
+/// one, or several stacked across the side `edge` names, sharing it equally.
+fn panes_for_tabs<T: Tab>(tabs: &[T], edge: Edge, mut new_id: impl FnMut() -> u32) -> Option<DockNode<T>> {
+    let mut panes = tabs.iter().map(|&tab| pane_for_tab(new_id(), tab, None)).collect::<Vec<_>>();
+    match panes.len() {
+        0 => None,
+        1 => panes.pop(),
+        _ => Some(DockNode::Split {
+            dir: match edge {
+                Edge::Left | Edge::Right => SplitDir::Column,
+                Edge::Top | Edge::Bottom => SplitDir::Row,
+            },
+            children: panes.into_iter().map(|pane| (1.0, pane)).collect(),
+        }),
     }
 }
 
@@ -1400,6 +1493,22 @@ fn NameBar<T: Tab>(
 fn render_leaf<T: Tab>(id: u32, pane: Pane, tabs: Option<Tabs<T>>, ctx: DockCtx<T>) -> View {
     let ctx_tabs = ctx.clone();
     let ctx_zones = ctx.clone();
+    let file_over = ctx.file_over;
+    let over_drop = pane.file_drop.clone();
+    let drop_drop = pane.file_drop.clone();
+    let shown_drop = pane.file_drop.clone();
+    // Files dragged over it are its own, if it handles them, not the window's.
+    let files_over = move |e: web_sys::DragEvent| {
+        if let Some(takes) = over_drop.as_ref().and_then(|drop| drop.over(&e)) {
+            file_over.set(Some((id, takes)));
+        }
+    };
+    let files_dropped = move |e: web_sys::DragEvent| {
+        if let Some(drop) = &drop_drop {
+            drop.drop(&e);
+            file_over.set(None);
+        }
+    };
     let docking_tabs = tabs.clone();
     let docking_pane = pane.clone();
     let strip_tabs = tabs.clone();
@@ -1417,7 +1526,7 @@ fn render_leaf<T: Tab>(id: u32, pane: Pane, tabs: Option<Tabs<T>>, ctx: DockCtx<
     };
 
     view! {
-        div(class=class) {
+        div(class=class, on:dragenter=files_over.clone(), on:dragover=files_over, on:drop=files_dropped) {
             // An `Option` prop is set by its value, so a bar with no tab leaves it out.
             (match (bar_name, bar_tab) {
                 (Some(name), Some(tab)) => view! {
@@ -1443,6 +1552,18 @@ fn render_leaf<T: Tab>(id: u32, pane: Pane, tabs: Option<Tabs<T>>, ctx: DockCtx<
                 _ => View::new(),
             })
             div(class="leaf-content", title=pane.tooltip.unwrap_or("")) {
+                // Files from outside the window over it, if it handles them: shaded, with
+                // its hint if it takes them, or its refusal if not.
+                (match (file_over.get(), &shown_drop) {
+                    (Some((leaf, takes)), Some(drop)) if leaf == id => {
+                        let (class, text) = match takes {
+                            true => ("file-drop", drop.hint_text()),
+                            false => ("file-drop refused", drop.refusal_text()),
+                        };
+                        view! { div(class=class) { (text.unwrap_or("")) } }
+                    }
+                    _ => View::new(),
+                })
                 (match (active, &content_tabs, &content_pane.component) {
                     (Some(tab), _, _) => tab.content(),
                     // Tabs with none in them show their description or name, if they're set to.
@@ -2379,6 +2500,29 @@ mod tests {
     }
 
     #[test]
+    fn opening_tabs_in_panes_of_their_own() {
+        let _ = create_root(|| {
+            let workspace = DockNode::Leaf { id: 1, pane: Pane::new().id("workspace"), tabs: Some(Tabs::new([Test::A])) };
+            let layout = DockLayout::new(DockTree(row(vec![leaf(0, &[]), workspace])));
+            // Several tabs open together, stacked down the workspace's right
+            layout.open_panes("workspace", Edge::Right, [Test::B, Test::C]);
+            let tree = layout.tree.get_clone().unwrap();
+            let DockNode::Split { dir: SplitDir::Row, children } = &tree else { panic!("not a row") };
+            let DockNode::Split { dir: SplitDir::Row, children: beside } = &children[1].1 else { panic!("not split") };
+            let DockNode::Split { dir: SplitDir::Column, children: stacked } = &beside[1].1 else { panic!("not stacked") };
+            assert_eq!(stacked.len(), 2);
+            let DockNode::Leaf { pane, tabs: Some(tabs), .. } = &stacked[0].1 else { panic!("no tabs") };
+            assert_eq!(pane.bar_name(Some(tabs)), Some(Test::B.title()));
+            assert!(tabs.close_when_empty && tabs.hides_lone_tab());
+            // An open tab is just shown; with no such pane, a new one goes along the window
+            layout.open_panes("nowhere", Edge::Bottom, [Test::B, Test::D]);
+            let tree = layout.tree.get_clone().unwrap();
+            let DockNode::Split { dir: SplitDir::Column, children } = &tree else { panic!("not along the window") };
+            assert!(matches!(&children[1].1, DockNode::Leaf { tabs: Some(tabs), .. } if tabs.tabs == [Test::D]));
+        });
+    }
+
+    #[test]
     fn kinds_only_listed_tabs_take() {
         // D must be named: rules taking any kind, or any but some, don't take it
         assert!(Docking::Any.allows_tab(Test::A));
@@ -2449,6 +2593,7 @@ mod tests {
             drag_pos: create_signal((0.0, 0.0)),
             hover: create_signal(None),
             refused: create_signal(None),
+            file_over: create_signal(None),
             next_id: layout.next_id,
         }
     }

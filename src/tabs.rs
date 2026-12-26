@@ -5,11 +5,13 @@
 //! [`default_layout`]. Pane and tabs settings (names, components, docking rules and so
 //! on) are set there too.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use dock::{Beside, DockLayout, DockTree, Docking, Edge, Pane, Tab, Tabs, Went};
+use filedrop::{DroppedFile, FileDrop};
 use sycamore::prelude::*;
+use wasm_bindgen_futures::spawn_local;
 use widgets::{Console, Orientation, Slider};
 
 use crate::log::ActionLog;
@@ -30,6 +32,54 @@ pub struct WorkspaceDocking(pub Signal<bool>);
 /// switched from the View menu.
 #[derive(Clone, Copy)]
 pub struct RightPaneLoneTab(pub Signal<bool>);
+
+/// The layout, once it's made: the panes are made first, and the Workspace opens files
+/// dropped on it in panes of their own.
+#[derive(Clone, Copy)]
+pub struct LayoutSlot(pub Signal<Option<DockLayout<TabId>>>);
+
+thread_local! {
+    /// The text files opened, by [`TabId::TextFile`] number: each one's name, and text.
+    static TEXT_FILES: RefCell<Vec<(&'static str, Rc<str>)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Keeps a text file, for a tab to show: the tab for it.
+fn keep_text_file(name: String, text: String) -> TabId {
+    TEXT_FILES.with(|files| {
+        let mut files = files.borrow_mut();
+        // Tab titles live as long as the app, as the names of tabs not made as they run do.
+        files.push((Box::leak(name.into_boxed_str()), text.into()));
+        TabId::TextFile(files.len() as u16 - 1)
+    })
+}
+
+fn text_file(n: u16) -> (&'static str, Rc<str>) {
+    TEXT_FILES.with(|files| files.borrow()[n as usize].clone())
+}
+
+/// Opens the .txt files among `files`, each in a Doc pane of its own beside the
+/// Workspace, recording what it opened, and what it couldn't, in the Log.
+fn open_text_files(files: Vec<DroppedFile>, layout: Signal<Option<DockLayout<TabId>>>, log: ActionLog) {
+    spawn_local(async move {
+        let mut tabs = Vec::new();
+        for file in files {
+            if file.extension().as_deref() != Some("txt") {
+                log.record(&format!("Didn't open {}: the Workspace only opens .txt files", file.name));
+                continue;
+            }
+            match file.text().await {
+                Ok(text) => {
+                    log.record(&format!("Opened {} in a Doc pane", file.name));
+                    tabs.push(keep_text_file(file.name, text));
+                }
+                Err(err) => log.record(&format!("Couldn't read {}: {err}", file.name)),
+            }
+        }
+        if let Some(layout) = layout.get_untracked() {
+            layout.open_panes("workspace", Edge::Right, tabs);
+        }
+    });
+}
 
 /// Which children (by family and number) have moved out of their family's pane: its tabs
 /// keep it up to date as children leave and come back, and the children read it, for
@@ -172,6 +222,9 @@ pub enum TabId {
     Child(Family, u8),
     /// Some of Flexible's content, added by its Add Content button, numbered from 0.
     Content(u8),
+    /// A text file dropped on the Workspace, opened in a Doc pane: its text, numbered
+    /// from 0 as they're opened.
+    TextFile(u16),
 }
 
 /// How many children each family, or how many content tabs Flexible, can have.
@@ -204,6 +257,7 @@ impl Tab for TabId {
             TabId::Information => "Information",
             TabId::Child(family, n) => family.titles()[n as usize],
             TabId::Content(n) => CONTENTS[n as usize],
+            TabId::TextFile(n) => text_file(n).0,
         }
     }
 
@@ -227,7 +281,7 @@ impl Tab for TabId {
     fn kind(self) -> &'static str {
         match self {
             TabId::Tab1 => "tool",
-            TabId::Doc1 | TabId::Doc2 | TabId::Doc3 => "document",
+            TabId::Doc1 | TabId::Doc2 | TabId::Doc3 | TabId::TextFile(_) => "document",
             TabId::Log | TabId::Information => "output",
             TabId::Child(family, n) => family.kinds()[AwayChildren::has(family, n) as usize],
             TabId::Content(_) => "content",
@@ -330,6 +384,14 @@ impl Tab for TabId {
                     }
                 }
             }
+            TabId::TextFile(n) => {
+                let text = text_file(n).1.to_string();
+                view! {
+                    div(class="tab-body text-file") {
+                        pre { (text) }
+                    }
+                }
+            }
             // Flexible's tabs take this kind of tab and no other, and Workspace's refuse it.
             TabId::Content(_) => view! {
                 div(class="tab-body tab-with-button") {
@@ -423,6 +485,8 @@ fn family_tabs(family: Family, name: &'static str, texts: &'static [&'static str
 pub fn default_layout() -> DockTree<TabId> {
     let WorkspaceDocking(workspace_docking) = use_context::<WorkspaceDocking>();
     let RightPaneLoneTab(right_lone_tab) = use_context::<RightPaneLoneTab>();
+    let LayoutSlot(layout) = use_context::<LayoutSlot>();
+    let log = use_context::<ActionLog>();
     // Its tabs start empty, showing their description in the middle, and take any tab.
     // While empty, its tooltip explains its rule, with the code below.
     let stuff_tip = format!(
@@ -475,7 +539,16 @@ pub fn default_layout() -> DockTree<TabId> {
         .name("Workspace")
         .name_tooltip(
             "Workspace: for documents. Its tabs take any kind of tab except tools and Flexible's content, and are \
-             smaller.",
+             smaller. Drop .txt files on it to open them.",
+        )
+        // Text files dragged in from outside the window open in Doc panes of their own
+        // beside it, in place of the window's refusal. Files that can't be text, by their
+        // types while they're dragged, it refuses; others dropped with text files it skips.
+        .file_drop(
+            FileDrop::new(move |files| open_text_files(files, layout, log))
+                .accepts(|dragged| dragged.any(|mime| mime == "text/plain"))
+                .hint("Drop to open each .txt file in a Doc pane of its own")
+                .refusal("The Workspace only opens .txt files."),
         );
     // Smaller tabs come from `.compact-tabs` in styles.css.
     let documents = Tabs::new([TabId::Doc1, TabId::Doc2, TabId::Doc3])

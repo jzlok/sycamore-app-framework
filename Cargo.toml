@@ -10,8 +10,10 @@ console_error_panic_hook = "0.1.7"
 cursor = { path = "crates/cursor" }
 dialog = { path = "crates/dialog" }
 dock = { path = "crates/dock" }
+filedrop = { path = "crates/filedrop" }
 menu = { path = "crates/menu" }
 widgets = { path = "crates/widgets" }
+wasm-bindgen-futures = "0.4"
 
 [workspace]
 members = ["src-tauri", "crates/*"]
