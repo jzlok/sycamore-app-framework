@@ -33,7 +33,7 @@ use sycamore::prelude::*;
 use wasm_bindgen::JsCast;
 use web_sys::PointerEvent;
 
-pub use tab::Tab;
+pub use tab::{BecomesPane, Tab};
 
 /// Distance (in pixels) a pointer must move from a tab before it counts as a drag rather than a click.
 const DRAG_THRESHOLD: f64 = 4.0;
@@ -358,7 +358,9 @@ impl<T: Tab> Tabs<T> {
 
     /// Let these tabs become panes: one dragged onto a pane's edge, or the window's,
     /// becomes a pane of its own there. False by default, when tabs can only move
-    /// between tabs. The new pane is made with settings tabs already have: it hides its
+    /// between tabs. This is for tabs that leave it to the tabs they're in
+    /// ([`BecomesPane::Inherit`], the default); a tab can say for itself, wherever it is
+    /// ([`Tab::becomes_pane`]). The new pane is made with settings tabs already have: it hides its
     /// tab strip for the lone tab, its name bar shows that tab's title, it closes once
     /// it's empty, and it takes what these tabs take (and lets its tabs become panes too).
     /// Dragged by its name bar it moves like any pane, and can also go back into tabs that
@@ -366,6 +368,16 @@ impl<T: Tab> Tabs<T> {
     pub fn tabs_become_panes(mut self, become_panes: bool) -> Self {
         self.tabs_become_panes = become_panes;
         self
+    }
+
+    /// Whether `tab`, among these tabs, can become a pane of its own: as it says, or as
+    /// these tabs say if it leaves it to them.
+    fn lets_become_pane(&self, tab: T) -> bool {
+        match tab.becomes_pane() {
+            BecomesPane::Off => false,
+            BecomesPane::On => true,
+            BecomesPane::Inherit => self.tabs_become_panes,
+        }
     }
 
     /// The pane's lone tab, if the pane, dragged by its name bar, can put it into other
@@ -1968,8 +1980,8 @@ fn holding<T: Tab>(node: &DockNode<T>, tab: T) -> Option<(u32, &Tabs<T>)> {
 }
 
 /// Whether a dragged tab may go onto an edge of `target` (a pane or the [`WINDOW`]) as
-/// far as the tabs it's leaving go: as a pane of its own, only if they let their tabs
-/// become panes ([`Tabs::tabs_become_panes`]), and not onto the edge of the pane it would
+/// far as the tabs it's leaving go: as a pane of its own, only if it can become one there
+/// ([`Tab::becomes_pane`], [`Tabs::tabs_become_panes`]), and not onto the edge of the pane it would
 /// close by leaving. Into a pane's tabs is up to them.
 fn tab_may_go<T: Tab>(ctx: &DockCtx<T>, tab: T, target: u32, zone: Zone) -> bool {
     if zone.edge().is_none() {
@@ -1978,7 +1990,7 @@ fn tab_may_go<T: Tab>(ctx: &DockCtx<T>, tab: T, target: u32, zone: Zone) -> bool
     ctx.tree.with_untracked(|tree| {
         let Some((leaf, tabs)) = tree.as_ref().and_then(|tree| holding(tree, tab)) else { return true };
         let closes = tabs.tabs.len() == 1 && tabs.close_when_empty;
-        tabs.tabs_become_panes && !(target == leaf && closes)
+        tabs.lets_become_pane(tab) && !(target == leaf && closes)
     })
 }
 
@@ -1990,7 +2002,8 @@ fn tab_may_join<T: Tab>(ctx: &DockCtx<T>, tab: T, leaf_id: u32) -> bool {
 /// A pane of its own for `tab`, dragged from tabs `from` (if any), made with existing
 /// settings: its name bar shows the tab's title, there's no tab strip for the lone tab,
 /// and it closes once it's empty. It takes what `from` takes and lets its own tabs become
-/// panes if `from` did, unless `from` shapes it otherwise ([`Tabs::new_panes`]).
+/// panes, even if `from` didn't (the tab could say so for itself, [`Tab::becomes_pane`]),
+/// unless `from` shapes it otherwise ([`Tabs::new_panes`]).
 fn pane_for_tab<T: Tab>(id: u32, tab: T, from: Option<&Tabs<T>>) -> DockNode<T> {
     let mut new_tabs = Tabs::new([tab]).hide_lone_tab(true).name_from_lone_tab(true);
     if let Some(tabs) = from {
@@ -1999,7 +2012,7 @@ fn pane_for_tab<T: Tab>(id: u32, tab: T, from: Option<&Tabs<T>>) -> DockNode<T> 
         new_tabs.docks_with = tabs.docks_with;
         new_tabs.allow_docking = tabs.allow_docking.clone();
         new_tabs.refusal = tabs.refusal;
-        new_tabs.tabs_become_panes = tabs.tabs_become_panes;
+        new_tabs.tabs_become_panes = true;
         if let Some(shape) = &tabs.new_panes {
             new_tabs = shape(tab, new_tabs);
         }
@@ -2378,7 +2391,16 @@ mod tests {
         fn listed_only(self) -> bool {
             self == Test::D
         }
+
+        fn becomes_pane(self) -> BecomesPane {
+            match self {
+                Test::C => BecomesPane::On,
+                Test::D => BecomesPane::Off,
+                _ => BecomesPane::Inherit,
+            }
+        }
     }
+
 
     fn none_tabs() -> Option<&'static Tabs<Test>> {
         None
@@ -2665,6 +2687,47 @@ mod tests {
             let ctx = test_ctx(DockLayout::new(tree));
             assert!(!tab_drop_allowed(&ctx, 0, Zone::Left) && tab_drop_allowed(&ctx, 0, Zone::Right));
             assert!(!tab_drop_allowed(&ctx, WINDOW, Zone::Left));
+        });
+    }
+
+    #[test]
+    fn tabs_say_whether_they_become_panes() {
+        let _ = create_root(|| {
+            // A inherits, C is always on and D always off, among tabs that let them or don't
+            for (lets, expected) in [(false, [false, true, false]), (true, [true, true, false])] {
+                let tabs = Tabs::new([Test::A, Test::C, Test::D]).tabs_become_panes(lets);
+                let other = DockTree::tabs(Pane::new(), Tabs::new([Test::B]));
+                let tree = DockTree::row([(1.0, DockTree::tabs(Pane::new(), tabs)), (1.0, other)]);
+                let ctx = test_ctx(DockLayout::new(tree));
+                let may = [Test::A, Test::C, Test::D].map(|tab| tab_may_go(&ctx, tab, 1, Zone::Left));
+                assert_eq!(may, expected, "among tabs that let them become panes: {lets}");
+                // Whatever they say, any of them can go into tabs that take it
+                assert!(tab_may_go(&ctx, Test::A, 1, Zone::Center));
+            }
+        });
+    }
+
+    #[test]
+    fn a_tab_keeps_its_say_wherever_it_goes() {
+        let _ = create_root(|| {
+            // Home doesn't let its tabs become panes, but C says it can
+            let home = Tabs::new([Test::A, Test::C]).close_when_empty(false);
+            let other = DockTree::tabs(Pane::new(), Tabs::new([Test::B]));
+            let tree = DockTree::row([(1.0, DockTree::tabs(Pane::new(), home)), (1.0, other)]);
+            let ctx = test_ctx(DockLayout::new(tree));
+            assert!(!tab_may_go(&ctx, Test::A, 1, Zone::Left));
+            move_tab(&ctx, Test::C, 1, Zone::Right);
+            let tree = ctx.tree.get_clone().unwrap();
+            assert_eq!(groups(&tree).len(), 3);
+            // Its own pane lets tabs become panes, so A, inheriting, can once it's there
+            let (own, tabs) = holding(&tree, Test::C).unwrap();
+            assert!(tabs.tabs_become_panes);
+            move_tab(&ctx, Test::A, own, Zone::Center);
+            assert!(tab_may_go(&ctx, Test::A, 1, Zone::Left));
+            // Back home, A can't again, and C still can
+            move_tab(&ctx, Test::A, 0, Zone::Center);
+            move_tab(&ctx, Test::C, 0, Zone::Center);
+            assert!(!tab_may_go(&ctx, Test::A, 1, Zone::Left) && tab_may_go(&ctx, Test::C, 1, Zone::Left));
         });
     }
 

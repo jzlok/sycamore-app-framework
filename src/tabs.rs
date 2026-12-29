@@ -8,7 +8,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use dock::{Beside, DockLayout, DockTree, Docking, Edge, Pane, Tab, Tabs, Went};
+use dock::{BecomesPane, Beside, DockLayout, DockTree, Docking, Edge, Pane, Tab, Tabs, Went};
 use filedrop::{DroppedFile, FileDrop};
 use sycamore::prelude::*;
 use wasm_bindgen_futures::spawn_local;
@@ -179,7 +179,7 @@ impl Family {
         match self {
             Family::Stubborn => (
                 format!(
-                    "I'm {name}. Drag me onto an edge and I'll become a window of my own. Once I've moved out I can \
+                    "I'm {name}. Drag me onto an edge and I'll become a pane of my own. Once I've moved out I can \
                      join any tabs that take me, any tab can join me, and I can always move back in with Stubborn."
                 ),
                 format!(
@@ -189,7 +189,7 @@ impl Family {
             ),
             Family::StubbornFamily => (
                 format!(
-                    "I'm {name}. I can leave and become a window of my own, but I can only ever come back home to \
+                    "I'm {name}. I can leave and become a pane of my own, but I can only ever come back home to \
                      Stubborn Family, and I won't let anything join me unless it's my own sibling."
                 ),
                 format!(
@@ -199,7 +199,7 @@ impl Family {
             ),
             Family::Deadbeat => (
                 format!(
-                    "I'm {name}. Drag me away and I'll become a window of my own, but then I'll be an abandoned \
+                    "I'm {name}. Drag me away and I'll become a pane of my own, but then I'll be an abandoned \
                      child: Deadbeat will never take me back."
                 ),
                 format!(
@@ -209,6 +209,15 @@ impl Family {
             ),
         }
     }
+}
+
+/// What Stubborn's soulless child `n` says, wherever it is.
+fn soulless_text(n: u8) -> String {
+    format!(
+        "I'm {}. I have no soul. I can't be a pane. I can still join any tabs that take me, and I can always move \
+         back in with Stubborn.",
+        SOULLESS[n as usize]
+    )
 }
 
 // Tab 1 isn't in the layout for now; it's kept for later.
@@ -224,6 +233,9 @@ pub enum TabId {
     /// A child of one of the [`Family`] panes, added by its Add Child button, numbered
     /// from 0.
     Child(Family, u8),
+    /// A soulless child of Stubborn, added by its Add Soulless Child button, numbered from
+    /// 0. Unlike Stubborn's other children it can never become a pane of its own.
+    SoullessChild(u8),
     /// Some of Flexible's content, added by its Add Content button, numbered from 0.
     Content(u8),
     /// A text file dropped on the Workspace, opened in a Doc pane: its text, numbered
@@ -234,10 +246,28 @@ pub enum TabId {
 /// How many children each family, or how many content tabs Flexible, can have.
 const MANY: u8 = 9;
 
+/// Stubborn's soulless children's titles.
+const SOULLESS: [&str; MANY as usize] = [
+    "Soulless Child 1", "Soulless Child 2", "Soulless Child 3", "Soulless Child 4", "Soulless Child 5",
+    "Soulless Child 6", "Soulless Child 7", "Soulless Child 8", "Soulless Child 9",
+];
+
 /// Flexible's content tabs' titles.
 const CONTENTS: [&str; MANY as usize] = [
     "Content 1", "Content 2", "Content 3", "Content 4", "Content 5", "Content 6", "Content 7", "Content 8", "Content 9",
 ];
+
+/// Why Doc 1 stays a tab.
+const DOC1_TEXT: &str = "I stay a tab. Like most tabs I leave it to the tabs I'm in (BecomesPane::Inherit, the \
+                         default), and the Workspace's tabs don't let their tabs become panes, as their code \
+                         shows. So I can be docked into other tabs, but dragged onto an edge I find nowhere to \
+                         land. Doc 2, beside me, says otherwise for itself.";
+
+/// Why Doc 2 can become a pane.
+const DOC2_TEXT: &str = "I can be a pane. Unlike Doc 1 I don't leave it to the tabs I'm in: I say so for myself \
+                         (BecomesPane::On), as the code below shows, so it doesn't matter that the Workspace's \
+                         tabs don't let theirs. Drag me onto any pane's edge, or the window's, and I'll become a \
+                         pane of my own, and wherever I go I keep saying so.";
 
 /// What Stubborn's tabs show while it has no children.
 const STUBBORN_TEXT: &str = "You can't dock anything here but my own children. You might be able to manipulate my \
@@ -254,12 +284,13 @@ impl Tab for TabId {
     fn title(self) -> &'static str {
         match self {
             TabId::Tab1 => "Tab 1",
-            TabId::Doc1 => "Doc 1",
-            TabId::Doc2 => "Doc 2",
+            TabId::Doc1 => "Doc 1: Stays a Tab",
+            TabId::Doc2 => "Doc 2: Can Be a Pane",
             TabId::Doc3 => "Immovable Tab",
             TabId::Log => "Log",
             TabId::Information => "Information",
             TabId::Child(family, n) => family.titles()[n as usize],
+            TabId::SoullessChild(n) => SOULLESS[n as usize],
             TabId::Content(n) => CONTENTS[n as usize],
             TabId::TextFile(n) => text_file(n).0,
         }
@@ -281,13 +312,15 @@ impl Tab for TabId {
 
     /// Tab 1 is a tool, the Docs documents, the Log and Information outputs, and Flexible's
     /// content the only kind its tabs take. A child's kind is its family's, at home or
-    /// moved out.
+    /// moved out; a soulless child is always one of Stubborn's at home, as it never has a
+    /// pane of its own to move out to.
     fn kind(self) -> &'static str {
         match self {
             TabId::Tab1 => "tool",
             TabId::Doc1 | TabId::Doc2 | TabId::Doc3 | TabId::TextFile(_) => "document",
             TabId::Log | TabId::Information => "output",
             TabId::Child(family, n) => family.kinds()[AwayChildren::has(family, n) as usize],
+            TabId::SoullessChild(_) => Family::Stubborn.kinds()[0],
             TabId::Content(_) => "content",
         }
     }
@@ -296,6 +329,19 @@ impl Tab for TabId {
     fn listed_only(self) -> bool {
         matches!(self, TabId::Child(Family::StubbornFamily, _))
     }
+
+    /// Doc 2 can become a pane of its own, though the Workspace's tabs don't let theirs,
+    /// and Doc 1 beside it can't; Stubborn's soulless children can't, though its other
+    /// children can. Doc 1, and every other tab, goes by the tabs it's in.
+    // example:start becomes-pane
+    fn becomes_pane(self) -> BecomesPane {
+        match self {
+            TabId::Doc2 => BecomesPane::On,
+            TabId::SoullessChild(_) => BecomesPane::Off,
+            _ => BecomesPane::Inherit,
+        }
+    }
+    // example:end becomes-pane
 
     /// The Immovable Tab (Doc 3) and Information can't be dragged.
     fn movable(self) -> bool {
@@ -324,11 +370,14 @@ impl Tab for TabId {
                 }
                 // example:end tab1-slider
             }
+            // Why it can't become a pane, with the Workspace's tabs' code that says so.
             TabId::Doc1 => view! {
-                div(class="tab-body hello-panel") {
+                div(class="tab-body info-panel") {
                     h1 { "Hello, world!" }
-                    p(class="tab-hint") { "Drag a tab onto another pane to dock it there." }
-                    p(class="tab-hint") { "This tab is in the Workspace pane's tabs, which are smaller, take any kind of tab except Flexible's (yeah, right), and stay open with no tabs. Whether they take any tabs at all is set in View \u{2192} Workspace Allows Docking." }
+                    p { "Drag a tab onto another pane to dock it there." }
+                    p { (DOC1_TEXT) }
+                    (code_block(example(SOURCE, "workspace-tabs")))
+                    p { "The Workspace's tabs are smaller, take any kind of tab except Flexible's (yeah, right), and stay open with no tabs. Whether they take any tabs at all is set in View \u{2192} Workspace Allows Docking." }
                 }
             },
             // Every action recorded, newest at the bottom.
@@ -342,10 +391,12 @@ impl Tab for TabId {
                     )
                 }
             }
+            // Why it can become a pane, with its own code that says so.
             TabId::Doc2 => view! {
-                div(class="tab-body") {
-                    p(class="tab-hint") { (TabId::Doc2.title()) }
-                    p(class="tab-hint") { "Another \u{201c}document\u{201d}. The small tabs belong to the Workspace pane's tabs, not to Doc 1: move this tab elsewhere and it looks like any other." }
+                div(class="tab-body info-panel") {
+                    p { (DOC2_TEXT) }
+                    (code_block(example(SOURCE, "becomes-pane")))
+                    p { "The small tabs belong to the Workspace pane's tabs, not to me: move me elsewhere and I look like any other tab." }
                 }
             },
             // How the Info pane is set up, with the code that does it.
@@ -385,6 +436,16 @@ impl Tab for TabId {
                 view! {
                     div(class="tab-body tab-with-button") {
                         (shown())
+                    }
+                }
+            }
+            // Like Stubborn's other children at home, but it can't become a pane of its own.
+            TabId::SoullessChild(n) => {
+                let text = soulless_text(n);
+                view! {
+                    div(class="tab-body tab-with-button") {
+                        p { (text) }
+                        AddTab(label="Add Sibling", pane=Family::Stubborn.pane(), tab=TabId::SoullessChild)
                     }
                 }
             }
@@ -447,9 +508,16 @@ pub const PANES: [(&str, &str); 9] = [
     ("flexible", "Flexible"),
 ];
 
-/// A family pane's toolbar: its Add Child button. Each family's is on a different side.
+/// A family pane's toolbar: its Add Child button, and Stubborn's Add Soulless Child. Each
+/// family's is on a different side.
 fn add_child_bar(family: Family) -> View {
-    view! { AddTab(label="Add Child", pane=family.pane(), tab=family.child()) }
+    let soulless = (family == Family::Stubborn).then(|| {
+        view! { AddTab(label="Add Soulless Child", pane=family.pane(), tab=TabId::SoullessChild) }
+    });
+    view! {
+        AddTab(label="Add Child", pane=family.pane(), tab=family.child())
+        (soulless)
+    }
 }
 
 /// A family's tabs: empty, showing `texts` in the middle and no tab strip, staying when
@@ -564,12 +632,16 @@ pub fn default_layout() -> DockTree<TabId> {
                 .refusal("The Workspace only opens .txt files."),
         );
     // Smaller tabs come from `.compact-tabs` in styles.css.
+    // example:start workspace-tabs
+    // No .tabs_become_panes(true), so tabs that inherit
+    // can't become panes of their own here.
     let documents = Tabs::new([TabId::Doc1, TabId::Doc2, TabId::Doc3])
         .name("Documents")
         .class("compact-tabs")
         .docks_with(Docking::Except(&["tool", "content"]))
         .allow_docking(move || workspace_docking.get())
         .close_when_empty(false);
+    // example:end workspace-tabs
     // Its name bar shows its tabs' name, "Info Tabs in the Info Pane", in place of
     // "Info", or the title of a lone tab, such as "Log" if Information were closed.
     // example:start info-pane
@@ -623,7 +695,7 @@ pub fn default_layout() -> DockTree<TabId> {
     // toolbar, on top, adds them.
     let stubborn_tabs = family_tabs(Family::Stubborn, "Stubborn Tabs", &[
         STUBBORN_TEXT,
-        "I will let my children flock the nest and become new windows. Once they've moved out they can go \
+        "I will let my children flock the nest and become new panes. Once they've moved out they can go \
          anywhere, including back home with me, and they'll let any tab dock with them.",
     ])
     .docks_with(Docking::Only(Family::Stubborn.kinds()))
@@ -637,7 +709,7 @@ pub fn default_layout() -> DockTree<TabId> {
         .name_tooltip("Stubborn Family: its children can leave, but only ever come back home.")
         .toolbar(Edge::Left, || add_child_bar(Family::StubbornFamily));
     let stubborn_family_tabs = family_tabs(Family::StubbornFamily, "Stubborn Family Tabs", &[
-        "My children can leave and become windows of their own, but they can only come back home, and they won't \
+        "My children can leave and become panes of their own, but they can only come back home, and they won't \
          let anything dock with them unless it's their own sibling.",
     ])
     .docks_with(Docking::Only(Family::StubbornFamily.kinds()))

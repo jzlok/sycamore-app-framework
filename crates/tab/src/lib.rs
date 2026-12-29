@@ -9,6 +9,18 @@
 
 use sycamore::prelude::*;
 
+/// Whether a tab can be dragged onto an edge to become a pane of its own (see
+/// [`Tab::becomes_pane`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BecomesPane {
+    /// Never, whatever the tabs it's in say.
+    Off,
+    /// Always, whatever the tabs it's in say.
+    On,
+    /// As the tabs it's in say (the dock's `Tabs::tabs_become_panes`).
+    Inherit,
+}
+
 pub trait Tab: Copy + Eq + 'static {
     /// The tab's name: its label, unless [`Tab::label`] says otherwise, and what's
     /// shown while it's dragged.
@@ -37,6 +49,14 @@ pub trait Tab: Copy + Eq + 'static {
     /// but some, don't. False by default.
     fn listed_only(self) -> bool {
         false
+    }
+
+    /// Whether the tab can be dragged onto an edge to become a pane of its own. Defaults to
+    /// [`BecomesPane::Inherit`], leaving it to the tabs it's in. It's asked each time it's
+    /// needed, so it can change as the app runs. Wherever the tab goes it keeps this: one
+    /// that inherits always goes by the tabs it's in now.
+    fn becomes_pane(self) -> BecomesPane {
+        BecomesPane::Inherit
     }
 
     /// Whether the tab can be dragged to another pane. When false it can still be
